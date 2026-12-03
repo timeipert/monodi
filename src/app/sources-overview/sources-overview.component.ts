@@ -19,8 +19,8 @@ import * as localforage from 'localforage';
 import { PageTitleService } from '../page-title.service';
 import { NotesStore } from '../notes-store';
 import { PushCache } from '../push-cache';
-import { WORKSPACE_SCHEMA_VERSION } from '../schema';
 import { buildWorkspaceExport, parseWorkspaceImport, BackwardsCompatMode } from '../workspace-io';
+import { restoreWorkspace } from '../workspace-restore';
 import { AnalysisStore } from '../analysis/analysis-store';
 import { applyPlaceholderImport, placeholderConfigFromSettings, placeholderImportEnabled, syllableCommentsToPlaceholders } from '../placeholder-comments';
 import { 
@@ -894,31 +894,12 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
           const content = e.target?.result as string;
           const json = JSON.parse(content);
           const data = parseWorkspaceImport(json);
-          
-          if (data.schemaVersion > WORKSPACE_SCHEMA_VERSION) {
-            this.statusLine.error("Import failed: the file's schema version (" + data.schemaVersion + ") is newer than the version this app supports (" + WORKSPACE_SCHEMA_VERSION + ").");
-            return;
-          }
-          
-          if (data.sources) await localforage.setItem('monodi_sources', data.sources);
-          if (data.documents) await localforage.setItem('monodi_documents', data.documents);
-          // Per-document writes so we don't hit IndexedDB's structured-clone
-          // limit when the user re-imports a very large workspace.
-          if (data.notesDict) await NotesStore.replaceAll(data.notesDict);
-          if (data.settings) await localforage.setItem('monodi_settings', data.settings);
-          // Saved analyses of the Analysis page come back with their results and ids (older files have none).
-          if (data.analyses) await AnalysisStore.restoreAll(data.analyses);
-          
+          await restoreWorkspace(data);
           this.api.invalidateCache();
-          // Bulk write whose exact effect on individual manuscripts isn't
-          // cheaply known here — invalidate the push cache wholesale so the
-          // next push does a full (correct) scan instead of risking a false
-          // "clean" for something this import actually changed.
-          await PushCache.invalidateAll();
           this.statusLine.success("Workspace imported successfully.");
           this.updateList();
-        } catch (err) {
-          this.statusLine.error("Import failed: " + err);
+        } catch (err: any) {
+          this.statusLine.error("Import failed: " + (err?.message ?? err));
         }
       });
     };

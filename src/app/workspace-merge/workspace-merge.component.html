@@ -1,0 +1,230 @@
+<!-- Dialog "Merge workspace backups": files → review (conflicts, notation side by side) → merged file or workspace.
+     Logic: workspace-merge.ts; explanation: documentation/MERGE-WORKSPACES.md. -->
+<div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+    <div class="modal-content shadow-lg border-0 merge-dialog">
+      <div class="modal-header border-0 pb-2">
+        <h5 class="modal-title fw-bold mb-0">Merge workspace backups</h5>
+        <span class="merge-steps ms-3 small text-muted">
+          <span [class.active]="step === 'files'">1 Files</span> ›
+          <span [class.active]="step === 'review'">2 Review</span> ›
+          <span [class.active]="step === 'done'">3 Merged</span>
+        </span>
+        <button type="button" class="btn-close" aria-label="Close" (click)="close()"></button>
+      </div>
+
+      <div class="modal-body pt-2">
+        <!-- ── Step 1: files ─────────────────────────────────────────── -->
+        @if (step === 'files') {
+          <p class="small text-muted mb-2">
+            For work shared among several people, for example a seminar in which every participant transcribes some chants
+            of one manuscript: each person exports a <b>workspace backup</b> (Import / Export → Workspace backup); the backups
+            are combined here into one workspace. Chants that were changed in only one backup are taken from it; chants that
+            were changed differently in several backups are shown for a choice.
+          </p>
+          <p class="small text-muted mb-3">
+            Mark the <b>original</b> (the workspace handed out before the work started) if it is at hand: then only the
+            changes against it are compared, and unchanged copies of a chant never cause a conflict.
+          </p>
+
+          <div class="d-flex gap-2 mb-3 flex-wrap">
+            <label class="btn btn-sm btn-primary mb-0">
+              Add backup files…
+              <input type="file" multiple accept=".monodijson,.json" hidden (change)="addFiles($event)">
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="addBrowserWorkspace()" [disabled]="hasBrowserInput || loading">
+              Add the workspace in this browser
+            </button>
+            @if (loading) { <span class="spinner-border spinner-border-sm align-self-center"></span> }
+          </div>
+
+          @if (error) { <div class="alert alert-warning py-2 small">{{ error }}</div> }
+
+          @if (inputs.length) {
+            <table class="table table-sm align-middle merge-inputs">
+              <thead>
+                <tr><th>Backup</th><th class="text-end">Sources</th><th class="text-end">Chants</th><th class="text-center" title="The workspace handed out before the work started">Original</th><th></th></tr>
+              </thead>
+              <tbody>
+                @for (inp of inputs; track inp.label; let i = $index) {
+                  <tr>
+                    <td>{{ inp.label }}</td>
+                    <td class="text-end">{{ inp.sources.length }}</td>
+                    <td class="text-end">{{ countDocs(inp) }}</td>
+                    <td class="text-center">
+                      <input type="checkbox" class="form-check-input" [checked]="baseIndex === i"
+                        (change)="baseIndex = baseIndex === i ? null : i" [attr.aria-label]="'Original: ' + inp.label">
+                    </td>
+                    <td class="text-end"><button type="button" class="btn btn-sm btn-link text-danger p-0" (click)="removeInput(i)">Remove</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <p class="small text-muted">No backups added.</p>
+          }
+        }
+
+        <!-- ── Step 2: review ────────────────────────────────────────── -->
+        @if (step === 'review' && plan && summary) {
+          <div class="merge-summary small mb-3">
+            <span><b>{{ summary.sources }}</b> sources</span>
+            <span><b>{{ summary.documents }}</b> chants</span>
+            <span title="Same in every backup that holds them">{{ summary.identical + summary.unchanged }} unchanged or identical</span>
+            <span class="text-success" title="Changed or added in one backup only: taken from it">{{ summary.changed }} changed or added in one backup</span>
+            <span [class.text-danger]="summary.conflicts > 0" title="Changed differently in several backups">{{ summary.conflicts }} {{ summary.conflicts === 1 ? 'conflict' : 'conflicts' }}</span>
+            @if (plan.baseIndex === null) { <span class="text-muted">(no original marked)</span> }
+          </div>
+
+          @if (plan.settingsDiffer.length) {
+            <div class="alert alert-light border py-2 small">
+              The settings of {{ holders({ holders: plan.settingsDiffer }) }} differ; the merged workspace takes the settings of
+              <b>{{ inputs[plan.settingsFrom].label }}</b>.
+            </div>
+          }
+
+          @if (sourceConflicts.length) {
+            <h6 class="mt-3">Sources described differently</h6>
+            @for (sg of sourceConflicts; track sg.id) {
+              <div class="merge-group border rounded p-2 mb-2">
+                <div class="fw-semibold mb-1">{{ sg.siglum }}</div>
+                @for (v of sg.variants; track $index; let vi = $index) {
+                  <label class="d-flex gap-2 small mb-1">
+                    <input type="radio" class="form-check-input mt-1" [name]="'src_' + sg.id" [checked]="sg.choice === vi" (change)="sg.choice = vi">
+                    <span>
+                      <b>{{ holders(v) }}</b>
+                      @if (isBaseHolder(v)) { <span class="badge bg-light text-dark border ms-1">original</span> }
+                      @if (vi === sg.suggested) { <span class="badge bg-success-subtle text-success border ms-1" [title]="sg.reason">proposed</span> }
+                      @if (v.differingFields.length) { <span class="text-muted"> — differs in {{ fieldList(v) }}</span> }
+                    </span>
+                  </label>
+                }
+              </div>
+            }
+          }
+
+          <div class="d-flex align-items-center gap-2 mt-3 mb-2 flex-wrap">
+            <div class="btn-group btn-group-sm" role="group">
+              <button type="button" class="btn" [class.btn-secondary]="filter === 'conflicts'" [class.btn-outline-secondary]="filter !== 'conflicts'" (click)="setFilter('conflicts')">Conflicts ({{ summary.conflicts }})</button>
+              <button type="button" class="btn" [class.btn-secondary]="filter === 'changed'" [class.btn-outline-secondary]="filter !== 'changed'" (click)="setFilter('changed')">All changes ({{ summary.changed + summary.conflicts }})</button>
+              <button type="button" class="btn" [class.btn-secondary]="filter === 'all'" [class.btn-outline-secondary]="filter !== 'all'" (click)="setFilter('all')">All chants ({{ summary.documents }})</button>
+            </div>
+            @if (summary.conflicts > 0) {
+              <span class="small text-muted ms-auto">All conflicts:</span>
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="chooseAll('suggested')">take the proposals</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="chooseAll('all')" title="Each version becomes a chant of its own, to compare in the synopsis">keep all versions</button>
+            }
+          </div>
+
+          @if (!shown.length) { <p class="small text-muted">Nothing to show here.</p> }
+
+          @for (g of shown.slice(0, shownLimit); track g.key) {
+            <div class="merge-group border rounded p-2 mb-2" [class.merge-conflict]="g.status === 'conflict'">
+              <div class="d-flex align-items-baseline gap-2">
+                <span class="text-muted small">{{ siglumOf(g) }}</span>
+                <span class="fw-semibold">{{ title(g) }}</span>
+                @if (g.match === 'same-number') { <span class="badge bg-light text-dark border" title="Different ids, but the same source and document number">same number</span> }
+                <span class="ms-auto small"
+                  [class.text-danger]="g.status === 'conflict'" [class.text-success]="g.status === 'changed'" [class.text-muted]="g.status !== 'conflict' && g.status !== 'changed'">
+                  @switch (g.status) {
+                    @case ('conflict') { conflict }
+                    @case ('changed') { {{ g.base ? 'changed in' : 'added in' }} {{ holders(taken(g)) }} }
+                    @case ('unchanged') { unchanged }
+                    @default { {{ g.variants[0].holders.length === 1 && inputs.length > 1 ? 'only in' : 'identical in' }} {{ holders(g.variants[0]) }} }
+                  }
+                </span>
+                @if (g.variants.length > 1) {
+                  <button type="button" class="btn btn-sm btn-link p-0" (click)="togglePreview(g)">{{ openPreviews.has(g.key) ? 'Hide notation' : 'Compare notation' }}</button>
+                }
+              </div>
+
+              @if (g.status === 'conflict' || openPreviews.has(g.key)) {
+                <div class="merge-variants mt-2">
+                  @for (v of g.variants; track $index; let vi = $index) {
+                    <div class="merge-variant border rounded p-2" [class.chosen]="g.choice === vi" [class.is-base]="!v.changed">
+                      <label class="d-flex gap-2 small mb-1">
+                        @if (g.status === 'conflict') {
+                          <input type="radio" class="form-check-input mt-1" [name]="'doc_' + g.key" [checked]="g.choice === vi" (change)="choose(g, vi)">
+                        }
+                        <span>
+                          <b>{{ holders(v) }}</b>
+                          @if (isBaseHolder(v)) { <span class="badge bg-light text-dark border ms-1">original</span> }
+                          @if (g.status === 'conflict' && vi === g.suggested) { <span class="badge bg-success-subtle text-success border ms-1" [title]="g.reason">proposed</span> }
+                        </span>
+                      </label>
+                      <div class="small text-muted">{{ v.stats.syllables }} syllables · {{ v.stats.notes }} notes</div>
+                      @if (v.stats.text) { <div class="small merge-text" [title]="v.stats.text">{{ v.stats.text }}</div> }
+                      @if (v.differingFields.length) { <div class="small text-muted">differs from the first in: {{ fieldList(v) }}</div> }
+                      @if (openPreviews.has(g.key)) {
+                        @let p = preview(g, vi);
+                        <div class="merge-preview mt-1">
+                          @if (!p || p.state === 'loading') { <span class="spinner-border spinner-border-sm"></span> }
+                          @else if (p.state === 'ready') { <img [src]="p.url" alt="Notation of this version"> }
+                          @else { <span class="small text-muted">{{ p.message }}</span> }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+                @if (g.status === 'conflict') {
+                  <label class="d-flex gap-2 small mt-2">
+                    <input type="radio" class="form-check-input mt-1" [name]="'doc_' + g.key" [checked]="g.choice === 'all'" (change)="choose(g, 'all')">
+                    <span>Keep all changed versions as chants of their own (to compare in the synopsis and decide later)</span>
+                  </label>
+                  @if (g.reason) { <div class="small text-muted mt-1">Proposed because {{ g.reason }}.</div> }
+                }
+              }
+            </div>
+          }
+          @if (shown.length > shownLimit) {
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="showMore()">Show more ({{ shown.length - shownLimit }} left)</button>
+          }
+        }
+
+        <!-- ── Step 3: done ──────────────────────────────────────────── -->
+        @if (step === 'done' && result) {
+          <p>
+            The merged workspace has <b>{{ result.sources.length }}</b> sources and <b>{{ result.documents.length }}</b> chants
+            @if (openedInBrowser) { and is open in this browser. } @else { and was saved as a file. }
+          </p>
+          @if (result.keptSideBySide.length) {
+            <p class="small mb-1">
+              {{ result.keptSideBySide.length }} chant(s) were kept with all their versions. Each version names its backup in the
+              field <code>{{ mergeFromField }}</code>, and all but the first have the backup's name after the document number.
+              @if (!openedInBrowser) { Open the merged file in the browser (Import / Export → Workspace backup) to compare them in the synopsis. }
+            </p>
+            @if (openedInBrowser) {
+              <ul class="small">
+                @for (k of result.keptSideBySide; track k.title) {
+                  <li><a [routerLink]="['/search']" [queryParams]="synopsisParams(k.ids)" (click)="close()">{{ k.title }}</a> — compare in the synopsis</li>
+                }
+              </ul>
+            }
+          }
+        }
+      </div>
+
+      <div class="modal-footer border-0 pt-2 d-flex">
+        @if (step === 'files') {
+          <span class="small text-muted me-auto">At least two backups are needed.</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="close()">Cancel</button>
+          <button type="button" class="btn btn-sm btn-primary" [disabled]="inputs.length < 2 || loading" (click)="compare()">Compare</button>
+        }
+        @if (step === 'review') {
+          <button type="button" class="btn btn-sm btn-outline-secondary me-auto" (click)="step = 'files'">Back</button>
+          @if (keepAllCount) { <span class="small text-muted">{{ keepAllCount }} conflict(s) kept with all versions</span> }
+          <input class="form-control form-control-sm merge-filename" [(ngModel)]="fileName" name="mergeFileName" aria-label="File name">
+          <button type="button" class="btn btn-sm btn-primary" [disabled]="saving" (click)="download()">Save merged file</button>
+          <button type="button" class="btn btn-sm btn-outline-danger" [disabled]="saving" (click)="openHere()"
+            title="Replaces the workspace in this browser">Open in this browser</button>
+        }
+        @if (step === 'done') {
+          @if (!openedInBrowser) {
+            <button type="button" class="btn btn-sm btn-outline-danger me-auto" [disabled]="saving" (click)="openHere()">Also open in this browser</button>
+          }
+          <button type="button" class="btn btn-sm btn-primary" (click)="close()">Close</button>
+        }
+      </div>
+    </div>
+  </div>
+</div>

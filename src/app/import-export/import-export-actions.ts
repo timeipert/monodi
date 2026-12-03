@@ -3,7 +3,7 @@
  * columns (import, export): title and format; what the action does and what the format keeps is the row's tooltip.
  *
  * `id` of an action that has a `ws` is the action of the Sources page that does the work (`?ws=<ws>`, see
- * `SourcesOverviewComponent.handleWorkspaceAction`); the Cantus Index and the repository import are dialogs of the page.
+ * `SourcesOverviewComponent.handleWorkspaceAction`); the Cantus Index, the repository import and the merge of workspace backups are dialogs of the page.
  */
 
 export type IoTab = 'import' | 'export';
@@ -44,6 +44,16 @@ export const IO_SECTIONS: IoSection[] = [
       {
         id: 'import-zip', ws: 'import-zip', title: 'ZIP archive',
         hint: 'Sources and chants from monodi or OMMR4all', format: 'ZIP', keeps: 'Sources, chants and notes',
+      },
+    ],
+  },
+  {
+    id: 'combine', tab: 'import', title: 'Combine the work of several people',
+    actions: [
+      {
+        id: 'merge-workspaces', title: 'Merge workspace backups',
+        hint: 'One backup per person (for example a seminar) becomes one workspace; conflicting chants are shown side by side for a choice',
+        format: '.monodijson', keeps: 'Everything; of a chant changed by several people, the chosen version or all versions',
       },
     ],
   },

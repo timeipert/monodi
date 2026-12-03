@@ -46,6 +46,7 @@ import { MeiMappingEditorComponent } from './mei/mei-mapping-editor.component';
 import { MeiStructurePanelComponent } from './mei/mei-structure-panel.component';
 import { ImportExportComponent } from './import-export/import-export.component';
 import { RepositoryImportComponent } from './repository-import/repository-import.component';
+import { WorkspaceMergeComponent } from './workspace-merge/workspace-merge.component';
 import { ChartBarsComponent } from './search/charts/chart-bars.component';
 import { ChartScatterComponent } from './search/charts/chart-scatter.component';
 import { MetadataGridComponent } from './metadata-grid/metadata-grid.component';
@@ -81,6 +82,7 @@ import { SigleDialogComponent } from './source/sigle-dialog.component';
         MeiStructurePanelComponent,
         ImportExportComponent,
         RepositoryImportComponent,
+        WorkspaceMergeComponent,
         ChartBarsComponent,
         ChartScatterComponent,
         MetadataGridComponent,

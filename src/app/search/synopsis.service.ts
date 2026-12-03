@@ -11,6 +11,7 @@ import { UserService, User } from '../user.service';
 import { textWidth } from '../../utils';
 import { registerEmbeddedFont, embeddedFamily } from '../pdf-font';
 import * as VM from '../types/model';
+import { MERGE_FROM_FIELD } from '../workspace-merge/workspace-merge';
 
 export interface AlignedLineElement {
   kind: 'clef' | 'syllable' | 'placeholder';
@@ -561,7 +562,11 @@ export class SynopsisService {
         for (let i = 0; i < selectedDocs.length; i++) {
           const doc = selectedDocs[i];
           const sigleRes = res.sigles[i];
-          this.docSigles[doc.id] = (sigleRes.kind === 'SigleRetrieved') ? sigleRes.sigle : doc.dokumenten_id;
+          const sigle = (sigleRes.kind === 'SigleRetrieved') ? sigleRes.sigle : doc.dokumenten_id;
+          // A version kept by "Merge workspace backups" names its backup (workspace-merge/), so the versions of one
+          // chant in one manuscript can be told apart in the synopsis.
+          const from = doc.custom?.[MERGE_FROM_FIELD];
+          this.docSigles[doc.id] = from ? `${sigle} (${from})` : sigle;
           
           const notesRes = res.notes[i];
           if (notesRes.kind === 'NotesRetrieved') {

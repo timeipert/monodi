@@ -20,8 +20,8 @@ describe('import-export-actions', () => {
     for (const a of all.filter((x) => x.ws)) expect(a.id).toBe(a.ws!);
   });
 
-  it('has the two dialogs of the page without a ws', () => {
-    expect(all.filter((a) => !a.ws).map((a) => a.id).sort()).toEqual(['cantus', 'repository']);
+  it('has the three dialogs of the page without a ws', () => {
+    expect(all.filter((a) => !a.ws).map((a) => a.id).sort()).toEqual(['cantus', 'merge-workspaces', 'repository']);
   });
 
   it('gives every row a title, a format, and a tooltip text (hint and what it keeps)', () => {

@@ -29,6 +29,9 @@ export class ImportExportComponent implements OnInit, OnDestroy {
   /** Dialog "Import from Repository" (component `app-repository-import`). */
   showRepositoryDialog = false;
 
+  /** Dialog "Merge workspace backups" (component `app-workspace-merge`). */
+  showMergeDialog = false;
+
   // Cantus Index import dialog
   showCantusDialog = false;
   cantusId = '';
@@ -62,6 +65,7 @@ export class ImportExportComponent implements OnInit, OnDestroy {
   /** A row was clicked: the Sources page runs the action (file picker or dialog), Cantus Index has its own dialog here. */
   run(a: IoAction): void {
     if (a.id === 'repository') { this.showRepositoryDialog = true; return; }
+    if (a.id === 'merge-workspaces') { this.showMergeDialog = true; return; }
     if (!a.ws) { this.openCantusDialog(); return; }
     this.router.navigate(['/sources'], { queryParams: { ws: a.ws } });
   }

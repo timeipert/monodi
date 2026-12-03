@@ -1,0 +1,14 @@
+/* Dialog "Merge workspace backups" (workspace-merge.component.html). */
+.merge-dialog { border-radius: 12px; }
+.merge-steps span.active { color: var(--color-text); font-weight: 600; }
+.merge-summary { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.merge-inputs td, .merge-inputs th { font-size: .875rem; }
+.merge-conflict { border-color: var(--bs-danger-border-subtle, #f1aeb5) !important; }
+/* the versions of a chant side by side, as columns of a small synopsis */
+.merge-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .5rem; }
+.merge-variant.chosen { border-color: var(--bs-primary, #0d6efd) !important; box-shadow: 0 0 0 1px var(--bs-primary, #0d6efd); }
+.merge-variant.is-base { background: var(--color-surface-muted, #f8f9fa); }
+.merge-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+.merge-preview { max-height: 420px; overflow: auto; background: #fff; }
+.merge-preview img { width: 100%; height: auto; display: block; }
+.merge-filename { width: 18rem; }
