@@ -103,7 +103,8 @@ export function treeStartsWithBracket(tree: CommentTree | undefined): boolean {
  * ("Eructauit ... regi") that abbreviates a longer reading.
  */
 export function treeRepeatsLemma(tree: CommentTree | undefined, lemma: string): boolean {
-  const norm = (x: string) => plainMarkup(x).toLowerCase().replace(/v/g, 'u').replace(/j/g, 'i');
+  // a hyphen in front is the hyphen of a syllable inside a word ("-ri-" for the lemma "ri"), not part of the reading
+  const norm = (x: string) => plainMarkup(x).toLowerCase().replace(/v/g, 'u').replace(/j/g, 'i').replace(/^[-\u2013]+/, '');
   const l = norm(lemma).replace(/[\s.,;:]+$/, '');
   const first = norm(firstTreeText(tree));
   if (!l) return false;
@@ -156,4 +157,32 @@ export function isPlaceholderComment(c: Partial<Pick<Comment, 'commentType' | 't
 /** The comments of a document that are printed (placeholders left out). */
 export function printableComments(root: Pick<RootContainer, 'comments'> | null | undefined): Comment[] {
   return ((root?.comments || []) as Comment[]).filter((c) => !isPlaceholderComment(c));
+}
+
+/**
+ * A comment that only marks notes: no text, no content in its tree (a tree whose cells are all undecided or empty), no
+ * lines, no category and no emendation flag. The edition draws its mark (the grey bracket); the critical apparatus has
+ * nothing to say about it and leaves it out.
+ */
+export function isMarkOnlyComment(c: Partial<Pick<Comment, 'commentType' | 'tree' | 'lines' | 'category' | 'emendation'>> & Pick<Comment, 'text'>): boolean {
+  if (c.category || c.emendation) return false;
+  const type = commentType(c);
+  if (type === 'lines') return false;
+  if (type === 'text') return plainMarkup(c.text).trim() === '';
+  let content = false;
+  const walk = (t: CommentTree | undefined): void => {
+    if (!t) return;
+    if (t.kind === 'CommentTreeGrid') t.items.forEach((row) => row.forEach(walk));
+    else if (t.kind === 'CommentTreeLeaf') {
+      if (t.content.kind !== 'Text' || plainMarkup(t.content.content).trim() !== '') content = true;   // notes, a bracket or text
+    }
+    // CommentTreeUndecided: a cell nobody filled
+  };
+  walk(c.tree);
+  return !content && plainMarkup(c.text).trim() === '';
+}
+
+/** The comments of a document that get an entry in the critical apparatus: printable ones, without the pure marks. */
+export function apparatusComments(root: Pick<RootContainer, 'comments'> | null | undefined): Comment[] {
+  return printableComments(root).filter((c) => !isMarkOnlyComment(c));
 }

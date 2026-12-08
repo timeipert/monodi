@@ -8,6 +8,7 @@ import type { NgZone } from '@angular/core';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PdfDocJob, PdfExportOptions, PdfExportService } from '../../src/app/pdf-export.service';
+import { applyPlaceholderImport } from '../../src/app/placeholder-comments';
 import { LoadedImage, setImageLoader } from '../../src/app/print/image-loader';
 import { TITLE_PRESETS, sanitizeTitleTemplate } from '../../src/app/print/title-page';
 import * as VM from '../../src/app/types/model';
@@ -71,6 +72,9 @@ export function useAssetsFrom(assetsRoot: string): void {
  *    is what the placeholder $gruppe$ stands for.
  *  - `settings`: project settings of the PDF export (the keys of ProjectSettings in src/app/api.service.ts: pdfFormat,
  *    pdfScale, relationTypes, relationFields …). Default: the print-edition defaults.
+ *    `placeholderNotes` ("F3, D6, A5") switches on the removal of placeholder notes before printing: comments anchored on
+ *    such notes move to the syllable, and a syllable holding nothing else loses them (src/app/placeholder-comments.ts).
+ *    Without the key the notes are printed as they are.
  *  - `options`: the choices of the print dialog (titlePage, contents, includeMetadata, apparatus, sourceDescriptions,
  *    newPagePerDocument, arrangeRelated, relatedAt, boxLabel, pageFormat, countFrontPages). Defaults: those of the dialog
  *    for several documents.
@@ -135,7 +139,12 @@ export async function renderVolume(docs: VolumeDoc[], job: VolumeJob = {}): Prom
   try {
     const jobs: PdfDocJob[] = orderDocs(docs, job.order).map((d) => {
       const source = monodiSource(d.source);
-      return { document: monodiDocument(d.document), cont: VM.normalizeDocumentComments(d.root), source, sigle: source.quellensigle || '' };
+      const cont = VM.normalizeDocumentComments(d.root);
+      // Data from the store has passed the import rules of the editor already; a volume that names its own placeholder notes
+      // (`settings.placeholderNotes`, for example "F3, D6, A5") gets them applied here: a syllable that holds nothing but such
+      // notes carries the comment itself and shows no note in print. Without the key the data is printed as it is.
+      if (job.settings?.placeholderNotes) applyPlaceholderImport(cont, job.settings as any);
+      return { document: monodiDocument(d.document), cont, source, sigle: source.quellensigle || '' };
     });
     if (!jobs.length) return { error: 'no document to print' };
     const exporter = new PdfExportService(outsideAngular);

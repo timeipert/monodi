@@ -200,6 +200,23 @@ describe('markdown layout', () => {
     expect(lines[0][1].x).toBe(25);
   });
 
+  it('breaks a web address after a slash or dot, without a hyphen, so the line before it is filled', () => {
+    // 5 units per character, lines of 210: "Digitalisat online unter " takes 125, 85 are left for the start of the address
+    const address = 'https://example.org/handschrift/frame-1';
+    const lines = layoutInlines(parseInline('Digitalisat online unter ' + address), 10, 210, measure);
+    const text = lines.map((l) => l.map((p) => p.text).join(' '));
+    expect(lines.length).toBe(2);
+    expect(text[0]).toBe('Digitalisat online unter https://example.');   // the address starts on the first line
+    expect(text.join('').replace(/\s/g, '')).toBe('Digitalisatonlineunter' + address);   // nothing added, nothing lost
+    expect(lines.every((l) => l.every((p) => p.x + p.width <= 210))).toBeTrue();
+  });
+
+  it('breaks an address longer than a line at its slashes and dots, not in the middle of a word', () => {
+    const address = 'https://example.org/handschrift/frame-1';
+    const lines = layoutInlines(parseInline(address), 10, 150, measure);
+    expect(lines.map((l) => l[0].text)).toEqual(['https://example.org/', 'handschrift/frame-1']);
+  });
+
   it('keeps touching pieces together', () => {
     const lines = layoutInlines(parseInline('**bold**, next'), 10, 45, measure);
     // "bold," is one word of 25 pt; "next" does not fit beside it

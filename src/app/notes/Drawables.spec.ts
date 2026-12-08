@@ -139,6 +139,14 @@ describe('DTie bracket', () => {
     expect(t.right).toBe(10 + 40);
   });
 
+  it('stands higher over a liquescent than over a normal note of the same pitch (the liquescent glyph box is drawn 10 units lower)', () => {
+    const tieY = (liq: boolean) => (fromSpaced(sp([[note(BaseNote.G, 4), note(BaseNote.D, 5, liq)]]), []).find((d) => d instanceof DTie) as DTie).y;
+    expect(tieY(true)).toBe(tieY(false));   // the box is 10 lower, the bracket 10 higher than for a normal note: the same height
+    const noteTop = (liq: boolean) => Math.min(...notesOf(fromSpaced(sp([[note(BaseNote.G, 4), note(BaseNote.D, 5, liq)]]), [])).map((d) => d.y));
+    expect(tieY(true) - noteTop(true)).toBe(10);
+    expect(tieY(false) - noteTop(false)).toBe(20);
+  });
+
   it('never collapses for tiny widths', () => {
     const t = new DTie(0, 0, { grouped: [] }, 1);
     expect(t.getPath()).toMatch(/h \d+/);

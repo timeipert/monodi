@@ -8,7 +8,7 @@ import { PRINT_PDF_DEFAULTS, pdfPageFormat } from './pdf-defaults';
 import { layoutPdfLine } from './pdf-layout';
 import { sanitizeNotationColor } from './notation-color';
 import { ClefDisplayMode, sanitizeClefDisplayMode, shouldShowClef } from './clef-policy';
-import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, apparatusComments, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
 import { resolvePrintOptions } from './print/print-options';
 import { layoutSignature } from './print/signature';
 import { shiftVersoPages } from './print/facing-pages';
@@ -722,6 +722,20 @@ export class PdfExportService {
           parts.forEach((p, i) => {
             if (i > 0) run(docHeadingSeparator, 'normal');
             if (p.label) run(p.label + ': ', 'grey');
+            // The document ID is one unit: it moves to the next line as a whole instead of breaking inside ("Aa" / "13-115-5").
+            if (p.key === 'dokumenten_id') {
+              doc.setFont(fontFamily, p.style === 'bold' ? 'bold' : 'normal');
+              doc.setFontSize(fs);
+              if (curX > textX && curX + doc.getTextWidth(p.text) > rightEdge) {
+                curX = textX;
+                cursorY += lineH;
+                if (cursorY > maxContentY) { doc.addPage(); cursorY = pdfMarginTop; }
+              }
+              if (p.style === 'grey') doc.setTextColor(PDF_KEY_GREY, PDF_KEY_GREY, PDF_KEY_GREY); else doc.setTextColor(0, 0, 0);
+              doc.text(p.text, curX, cursorY);
+              curX += doc.getTextWidth(p.text);
+              return;
+            }
             run(p.text, p.style);
           });
           doc.setTextColor(0, 0, 0);
@@ -881,7 +895,19 @@ export class PdfExportService {
             // ink (the lyric's baseline, or the staff / lowest note of a system without text, which
             // ends 4 pt below its ink). The "bracket gap" setting adds to that distance.
             const bracketDrop = (hasLyrics: boolean) => hasLyrics ? pdfSyllableTextOffset + 3 : (compactTextless ? pdfBracketGap - 4 : pdfBracketGap);
-            const drawActiveBracket = (startX: number, endX: number, bY: number, _label: string) => {
+            // Brackets of one system that overlap (an inner comment inside an outer one) would run into each other and hide where
+            // the outer comment ends: each further level stands a little lower, the first one drawn (the inner) on top.
+            const BRACKET_LEVEL_STEP = 3;
+            let drawnBrackets: { from: number; to: number; level: number }[] = [];
+            let bracketLevelsUsed = 0;
+            /** Extra room under the system for the lower levels; call once the system's brackets are drawn. */
+            const closeBracketLevels = (): number => { const extra = bracketLevelsUsed * BRACKET_LEVEL_STEP; drawnBrackets = []; bracketLevelsUsed = 0; return extra; };
+            const drawActiveBracket = (startX: number, endX: number, bY0: number, _label: string) => {
+               let level = 0;
+               while (drawnBrackets.some((d) => d.level === level && startX < d.to + 1 && endX > d.from - 1)) level++;
+               drawnBrackets.push({ from: startX, to: endX, level });
+               bracketLevelsUsed = Math.max(bracketLevelsUsed, level);
+               const bY = bY0 + level * BRACKET_LEVEL_STEP;
                const foot = Math.min(PDF_CORNER_FOOT, Math.max(1, (endX - startX) / 3));
                doc.setLineWidth(PDF_CORNER_WIDTH);
                doc.setDrawColor(PDF_CORNER_GREY, PDF_CORNER_GREY, PDF_CORNER_GREY);
@@ -896,7 +922,7 @@ export class PdfExportService {
             const firstSyllableUuid = VM.getSyllables(job.cont)[0]?.uuid ?? null;
         
             // Track active comments for drawing brackets
-            const activeBrackets: { [key: string]: { startX: number, startLineY: number, label: string } } = {};
+            const activeBrackets: { [key: string]: { startX: number, startLineY: number, label: string, endUUID: string } } = {};
             const documentComments = printableComments(job.cont);
             const commentAnchors = new Set<string>(documentComments.flatMap((c: any) => [c.startUUID, c.endUUID]));
         
@@ -1107,6 +1133,7 @@ export class PdfExportService {
                   }
                 };
                 let curSystem = 0;
+                let carriedBracketsPending = Object.keys(activeBrackets).length > 0;   // brackets carried over from the line before start at this line's first part
                 const sysPage: number[] = [];   // page of each system, for the placement stats
                 stats.systems += layout.systems.length;
                 stats.clefs += measured.filter((m) => m.hasClef).length + layout.placed.filter((pl) => pl.injectClef).length;
@@ -1192,6 +1219,11 @@ export class PdfExportService {
                   const partUuid = m.lp.uuid;
                   const partUuids = partUuid ? (uuidMap[partUuid] || [partUuid]) : [];
               
+                  if (carriedBracketsPending) {
+                      for (const key in activeBrackets) { activeBrackets[key].startX = pl.x + m.lyricShift - 1; activeBrackets[key].startLineY = lineStartY; }
+                      carriedBracketsPending = false;
+                  }
+
                   // 1. Check if any comments start here
                   if (partUuids.length > 0) {
                       const startingComments = documentComments.filter((c: any) => partUuids.includes(c.startUUID));
@@ -1201,7 +1233,7 @@ export class PdfExportService {
                               const c = startingComments[ci];
                               const key = `${c.startUUID}_${c.endUUID}`;
                               const idx = documentComments.indexOf(c) + 1;
-                              activeBrackets[key] = { startX: pl.x + m.lyricShift - 1, startLineY: lineStartY, label: `[${idx}]` };
+                              activeBrackets[key] = { startX: pl.x + m.lyricShift - 1, startLineY: lineStartY, label: `[${idx}]`, endUUID: c.endUUID };
                           }
                       }
                   }
@@ -1213,12 +1245,13 @@ export class PdfExportService {
                          const b = activeBrackets[key];
                          drawActiveBracket(b.startX, lastContentEndX, bracketY, b.label);
                      }
+                     const lowerLevels = closeBracketLevels();
                  
                      let lineBottomY = lineStartY + lineMaxHeight;
                      if (lineHasLyrics) {
-                         lineBottomY = lineStartY + lineMaxHeight + pdfSyllableTextOffset + pdfFontSize;
+                         lineBottomY = lineStartY + lineMaxHeight + pdfSyllableTextOffset + pdfFontSize + lowerLevels;
                      } else if (lineHasBrackets) {
-                         lineBottomY = bracketY + 3;
+                         lineBottomY = bracketY + 3 + lowerLevels;
                      }
                  
                      cursorY = lineBottomY + pdfStaffSpacing;
@@ -1285,17 +1318,22 @@ export class PdfExportService {
             
                 // Close active brackets at the very end of the ZeileContainer
                 const bracketY = lineStartY + lineMaxHeight + bracketDrop(lineHasLyrics);
+                // A comment whose end syllable is in a later line goes on there (its bracket is closed at the end of every line
+                // and opened again at the start of the next); only a comment that never ends in the document is dropped here.
+                const endsLater = (uuid: string): boolean => blocks.slice(i + 1).some((bl: any) =>
+                  bl.kind === 'zeile' && (bl.zeile.children || []).some((lp: any) => VM.getCommentableUUIDsOfLinePart(lp).includes(uuid)));
                 for (const key in activeBrackets) {
                     const b = activeBrackets[key];
                     drawActiveBracket(b.startX, lastContentEndX, bracketY, b.label);
-                    delete activeBrackets[key];
+                    if (!endsLater(b.endUUID)) delete activeBrackets[key];
                 }
+                const lowerLevels = closeBracketLevels();
             
                 let lineBottomY = lineStartY + lineMaxHeight;
                 if (lineHasLyrics) {
-                    lineBottomY = lineStartY + lineMaxHeight + pdfSyllableTextOffset + pdfFontSize;
+                    lineBottomY = lineStartY + lineMaxHeight + pdfSyllableTextOffset + pdfFontSize + lowerLevels;
                 } else if (lineHasBrackets) {
-                    lineBottomY = bracketY + 3;
+                    lineBottomY = bracketY + 3 + lowerLevels;
                 }
                 cursorY = lineBottomY + pdfStaffSpacing;
                 checkPageOverflow(0);
@@ -1306,9 +1344,12 @@ export class PdfExportService {
               } else if (block.kind === 'paratext') {
                 // Rubric / paratext
                 // a folio in brackets at the end ("IN DIE NATALIS DOMINI (f. 107v)") stands without them at the right edge, as in the printed volume
-                const folioAtEnd = /\s*\((f{1,2}\.\s*[^()]+)\)\s*$/.exec(block.text || '');
-                const txt = folioAtEnd ? block.text.slice(0, folioAtEnd.index) : block.text;
-                const folioText = folioAtEnd ? folioAtEnd[1].trim() : '';
+                // The editors also write the folio change into the text: "|| DE SANCTA MARIA (|| f. 157)". The bars say the same as the
+                // folio at the end, so both go and the folio stands at the right edge like any other.
+                const folioAtEnd = /\s*\(\s*(\|{1,2})?\s*(f{1,2}\.\s*[^()]+)\)\s*$/.exec(block.text || '');
+                let txt = folioAtEnd ? block.text.slice(0, folioAtEnd.index) : block.text;
+                if (folioAtEnd?.[1]) txt = txt.replace(/^\s*\|{1,2}\s*/, '');
+                const folioText = folioAtEnd ? folioAtEnd[2].trim() : '';
 
                 if (txt) {
                   doc.setFontSize(pdfParatextFontSize);
@@ -1416,7 +1457,7 @@ export class PdfExportService {
         const apparatusChapters = new Set<string>();   // chapters whose heading the apparatus has drawn
         const drawApparatusFor = async (job: PdfDocJob, ji: number) => {
           const jobParts = VM.getAllLineParts(job.cont);
-          const hasComments = printableComments(job.cont).length > 0 || job.cont.globalComment;
+          const hasComments = apparatusComments(job.cont).length > 0 || job.cont.globalComment;
           if (!hasComments) return;
             if (!apparatusStarted) {
                 // the apparatus starts on a page of its own, after all editions
@@ -1446,8 +1487,11 @@ export class PdfExportService {
                     defer(dryRun(drawChapter), drawChapter);
                 }
                 const fsD = pdfCommentFontSize + 1;
-                defer(6 + fsD * 1.9 + 3, () => {
-                    if (!atPageTop(cursorY, pageBox)) cursorY += 6;
+                // White space joins what belongs together: the room between two documents is larger than the room inside one
+                // (between its ID and its first entry, which is about one line), so the eye groups entries by document.
+                const documentGap = Math.max(6, fsD * 2.2);
+                defer(documentGap + fsD * 1.9 + 3, () => {
+                    if (!atPageTop(cursorY, pageBox)) cursorY += documentGap;
                     apHeadPage ||= doc.getNumberOfPages();
                     drawBox(boxTextOf(ji), cursorY + fsD, fsD);
                     doc.setFontSize(fsD);
@@ -1621,7 +1665,7 @@ export class PdfExportService {
               const box = layoutCommentTree(job.cont.globalComment, treeKit, textColumnW);
               if (box.h > 0) place({ h: box.h, labelY: 0, draw: () => { box.draw(textX, cursorY, box.h); cursorY += box.h + pdfCommentBlockGap + 2; } });
             }
-            const ordered = printableComments(job.cont)
+            const ordered = apparatusComments(job.cont)
               .map((c, i) => ({ c, i, pos: commentStartIndex(jobParts, c) }))
               .sort((x, y) => (x.pos - y.pos) || (x.i - y.i));
             // As in the printed volume the signature of a section (A, B, 23, ...) stands in the margin in front of its first entry.
@@ -1660,6 +1704,7 @@ export class PdfExportService {
           return w;
         };
         const mdHyphenate = hyphenate ? hyphenateWord : undefined;
+        const MD_MAX_STRETCH = 1;   // largest extra width per gap in a justified line, in space widths
         let mdPlainLists = false;   // lists without bullets, the entries hanging (the literature of a description)
         let mdTextAlign: 'left' | 'justify' = 'left';
         let mdQuoteBars: number[] = [];   // x of the rules of the block quotes around the text being drawn
@@ -1673,7 +1718,10 @@ export class PdfExportService {
             // justified: the free room is shared out over the gaps between words (pieces that touch stay together)
             let gaps = 0;
             if (align === 'justify') line.forEach((p, k) => { if (k > 0 && p.x - (line[k - 1].x + line[k - 1].width) > 0.1) gaps++; });
-            const extra = align === 'justify' && gaps && free > 0 ? free / gaps : 0;
+            // A line that would have to be stretched too far (a long web address could not follow on it) stays ragged: gaps of
+            // several spaces are worse than the unequal right edge. The limit is one extra space width per gap.
+            const stretch = gaps && free > 0 ? free / gaps : 0;
+            const extra = align === 'justify' && stretch <= mdMeasure(' ', 'normal', size) * MD_MAX_STRETCH ? stretch : 0;
             let moved = 0;
             for (const [k, p0] of line.entries()) {
               if (k > 0 && extra && p0.x - (line[k - 1].x + line[k - 1].width) > 0.1) moved += extra;
@@ -2342,7 +2390,7 @@ export class PdfExportService {
         // ── Render, lay out, then the apparatus ─────────────────────────────────────────────
         // Volume style needs more than one part: the edition plus an apparatus or descriptions that exist.
         {
-          const hasApparatus = !!opts.apparatus && jobs.some((j) => printableComments(j.cont).length > 0 || j.cont.globalComment);
+          const hasApparatus = !!opts.apparatus && jobs.some((j) => apparatusComments(j.cont).length > 0 || j.cont.globalComment);
           const hasDescriptions = !!opts.sourceDescriptions && jobs.some((j) => parseMarkdown(sourceDescription(j.source)).length > 0);
           const hasNotationDocs = !!opts.notationDocumentation && jobs.some((j) => hasNotation(notationDocOf(j)) || notationMarkdownOf(j).length > 0);
           const hasTextParts = !!(opts.textParts?.front?.length || opts.textParts?.report?.length || opts.textParts?.back?.length);

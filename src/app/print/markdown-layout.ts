@@ -20,6 +20,8 @@ type Measure = (text: string, style: FontStyle, size: number, sc?: boolean) => n
 /** Where a word may be hyphenated: the word as its fragments (`['Hand', 'schrift']`), or `null` when it stays whole. */
 export type Hyphenate = (word: string) => string[] | null;
 
+const URL_START = /^(?:https?:\/\/|www\.)/i;
+
 interface Atom { pieces: Omit<MdPiece, 'x'>[]; width: number }
 
 /**
@@ -44,7 +46,10 @@ export function layoutInlines(ins: MdInline[], size: number, maxW: number, measu
     if (a.pieces.length !== 1) return null;
     const p = a.pieces[0];
     const frags: string[] = [];
-    for (const part of p.text.split(/(?<=[-\u2013])/)) {
+    // A web address breaks after a slash, a dot, a hyphen, "?", "&", "=" or "#" and never gets a hyphen of its own.
+    const url = URL_START.test(p.text);
+    if (url) frags.push(...p.text.split(/(?<=[/.\-?&=#])/).filter(Boolean));
+    else for (const part of p.text.split(/(?<=[-\u2013])/)) {
       const inner = opts.hyphenate?.(part.replace(/[-\u2013]$/, ''));
       if (inner && inner.length > 1 && inner.join('') === part.replace(/[-\u2013]$/, '')) {
         inner.forEach((f, k) => frags.push(k === inner.length - 1 ? f + part.slice(inner.join('').length) : f));
@@ -52,11 +57,12 @@ export function layoutInlines(ins: MdInline[], size: number, maxW: number, measu
     }
     for (let k = frags.length - 1; k >= 1; k--) {
       const head = frags.slice(0, k).join('');
-      const hyphen = /[-\u2013]$/.test(head) ? '' : '-';
+      const hyphen = url || /[-\u2013]$/.test(head) ? '' : '-';
       const w = measure(head + hyphen, p.style, p.sup ? size * SUP_SIZE : size, p.sc);
       if (w > room) continue;
       const rest = frags.slice(k).join('');
       if (head.length < 2 || rest.length < 3) continue;   // no single letter left at either end
+      if (url && head.replace(URL_START, '').length < 3) continue;   // never right after "https://"
       return {
         head: { pieces: [{ ...p, text: head + hyphen, width: w }], width: w },
         rest: { pieces: [{ ...p, text: rest, width: measure(rest, p.style, p.sup ? size * SUP_SIZE : size, p.sc) }], width: measure(rest, p.style, p.sup ? size * SUP_SIZE : size, p.sc) },
@@ -76,6 +82,11 @@ export function layoutInlines(ins: MdInline[], size: number, maxW: number, measu
       return place(a);
     }
     if (!line.length && a.width > limit) {
+      // a web address longer than a line breaks at its slashes and dots first
+      if (a.pieces.length === 1 && URL_START.test(a.pieces[0].text)) {
+        const cut = splitWord(a, limit - x);
+        if (cut) { place(cut.head); newLine(); return place(cut.rest); }
+      }
       // longer than a whole line: cut by characters
       for (const p of a.pieces) {
         let rest = p.text;

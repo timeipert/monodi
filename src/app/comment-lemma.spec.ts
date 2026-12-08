@@ -1,4 +1,4 @@
-import { commentLemma, commentSignature, commentStartIndex, firstTreeText, isPlaceholderComment, plainMarkup, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { apparatusComments, commentLemma, commentSignature, commentStartIndex, firstTreeText, isMarkOnlyComment, isPlaceholderComment, plainMarkup, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
 import { BaseNote, NoteType, Syllable, SyllableType } from './types/model';
 
 const syl = (text: string, noteId: string): Syllable => ({
@@ -48,6 +48,11 @@ describe('commentLemma', () => {
       expect(firstTreeText(grid([grid([text('inner')])]))).toBe('inner');
       expect(firstTreeText(grid([leaf({ kind: 'Bracket' })]))).toBe('');
       expect(firstTreeText(undefined)).toBe('');
+    });
+
+    it('ignores the hyphen of a syllable in front of the first cell ("-ri-" repeats the lemma "ri")', () => {
+      expect(treeRepeatsLemma(grid([text('[[-ri-]]'), leaf({ kind: 'Bracket' }), text('am Rand zugefügt')]), 'ri')).toBeTrue();
+      expect(treeRepeatsLemma(grid([text('-rius')]), 'ri')).toBeFalse();   // a longer word is not the lemma
     });
 
     it('recognises the lemma at the start of the first cell (case, markup and punctuation ignored)', () => {
@@ -162,5 +167,32 @@ describe('commentSignature', () => {
   it('a section without a signature takes that of the one around it', () => {
     const wrapped: any = { ...root, children: [formteil('2', formteil(null, zeile('n5')))] };
     expect(commentSignature(wrapped, { startUUID: 'n5' })).toBe('2');
+  });
+});
+
+describe('marks without content', () => {
+  const leaf = (content: any): any => ({ kind: 'CommentTreeLeaf', id: 'l', content });
+  const grid = (...cells: any[]): any => ({ kind: 'CommentTreeGrid', id: 'g', items: [cells] });
+  const undecided = { kind: 'CommentTreeUndecided', id: 'u' };
+
+  it('recognises a comment that only marks notes: empty text, an undecided or empty tree', () => {
+    expect(isMarkOnlyComment({ text: '' })).toBeTrue();
+    expect(isMarkOnlyComment({ text: '', tree: grid(undecided) })).toBeTrue();
+    expect(isMarkOnlyComment({ text: '', tree: grid(leaf({ kind: 'Text', content: ' ' })) })).toBeTrue();
+  });
+
+  it('keeps every comment that says something', () => {
+    expect(isMarkOnlyComment({ text: 'korrigiert' })).toBeFalse();
+    expect(isMarkOnlyComment({ text: '', tree: grid(leaf({ kind: 'Text', content: 'am Rand' })) })).toBeFalse();
+    expect(isMarkOnlyComment({ text: '', tree: grid(leaf({ kind: 'Bracket' })) })).toBeFalse();
+    expect(isMarkOnlyComment({ text: '', category: 'variant' })).toBeFalse();
+    expect(isMarkOnlyComment({ text: '', emendation: true })).toBeFalse();
+    expect(isMarkOnlyComment({ text: '', commentType: 'lines', lines: [] })).toBeFalse();
+  });
+
+  it('leaves marks in the printable comments (the edition draws them) but not in the apparatus', () => {
+    const root: any = { comments: [{ text: '', tree: grid(undecided) }, { text: 'kommentar' }] };
+    expect(printableComments(root).length).toBe(2);
+    expect(apparatusComments(root).map((c) => c.text)).toEqual(['kommentar']);
   });
 });

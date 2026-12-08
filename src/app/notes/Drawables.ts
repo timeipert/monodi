@@ -187,10 +187,9 @@ export function adiastematicFromSpaceds(sds: Spaced[], comments: Comment[]): Dra
         }
         // Slur connecting a multi-note group.
         if (groupNotes.length > 1) {
-          const minY = Math.min(...groupNotes.map(d => d.y));
           const firstX = groupNotes[0].x;
           const lastX = groupNotes[groupNotes.length - 1].x;
-          out.push(new DTie(firstX + 2, minY + 20, g, (lastX - firstX) + 12 + stemClearance(groupNotes[groupNotes.length - 1].ref)));
+          out.push(new DTie(firstX + 2, Math.min(...groupNotes.map(d => d.y + (d.ref.liquescent ? 10 : 20))), g, (lastX - firstX) + 12 + stemClearance(groupNotes[groupNotes.length - 1].ref)));
         }
         // No extra gap between groups: slurred and unslurred notes within a
         // neume are spaced identically — only the slur line differs.
@@ -210,9 +209,12 @@ function fromGrouped(g: Grouped, comments: Comment[]): Drawable[] {
   const mapped = g.grouped.map(x => fromNote(x, comments));
   const notes: Drawable[] = flatten(spacedWith(16, mapped));
   if (g.grouped.length > 1) {
+    // A liquescent's glyph box is drawn 10 units lower (see noteY), so its head would touch a bracket at the usual
+    // distance: its bracket stands 10 units higher than for a normal note.
+    const bracketLift = (n: Drawable) => (n instanceof DNote && n.ref.liquescent ? 10 : 0);
     notes.push(new DTie(
       2,
-      -(maxOf(notes.map(n => -n.y - 20)) || 0),
+      -(maxOf(notes.map(n => -n.y - 20 + bracketLift(n))) || 0),
       g,
       getWidth(notes) + 12 + stemClearance(g.grouped[g.grouped.length - 1])
     ));
