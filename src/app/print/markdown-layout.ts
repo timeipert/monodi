@@ -1,5 +1,6 @@
 import { MdInline } from './markdown';
 import { FontStyle } from './rich-text';
+import { typo, typoPieces } from './typography';
 
 /** Width of a line's pieces. */
 export function lineWidth(line: MdLine): number {
@@ -12,7 +13,7 @@ export const SUP_SIZE = 0.68;
 export const SUP_RISE = 0.36;
 
 /** One run of text of a single style on a line, `x` relative to the line's left edge. */
-export interface MdPiece { text: string; style: FontStyle; /** Small capitals: the text is measured and drawn as such. */ sc?: boolean; /** Raised and smaller, see `SUP_SIZE`. */ sup?: boolean; grey?: boolean; href?: string; x: number; width: number }
+export interface MdPiece { text: string; style: FontStyle; /** Small capitals: the text is measured and drawn as such. */ sc?: boolean; /** Raised and smaller, see `SUP_SIZE`. */ sup?: boolean; grey?: boolean; href?: string; x: number; width: number; /** Room in front of the text inside the piece (pt): the text is drawn at `x + lead`. */ lead?: number }
 export type MdLine = MdPiece[];
 
 type Measure = (text: string, style: FontStyle, size: number, sc?: boolean) => number;
@@ -114,12 +115,20 @@ export function layoutInlines(ins: MdInline[], size: number, maxW: number, measu
   for (const i of ins) {
     if (i.t === '\n' && !i.bold && !i.italic && !i.code && !i.href) { flush(); newLine(); continue; }
     const style = styleOf(i);
-    for (const tok of i.t.split(/(\s+)/)) {
+    // ranges get an en dash (not in code and not in a web address)
+    const text = i.code || i.href ? i.t : typo(i.t);
+    for (const tok of text.split(/(\s+)/)) {
       if (!tok) continue;
       if (/^\s+$/.test(tok)) { flush(); continue; }
-      const width = measure(tok, style, i.sup ? size * SUP_SIZE : size, i.sc);
-      atom.pieces.push({ text: tok, style, sc: i.sc || undefined, sup: i.sup || undefined, grey: i.code || undefined, href: i.href, width });
-      atom.width += width;
+      const sz = i.sup ? size * SUP_SIZE : size;
+      // a word may be set in several pieces: upright brackets inside italics, the commas of a number list, a "+" in italics
+      const plain = i.sc || i.sup || i.code || i.href;
+      for (const pc of plain ? [{ text: tok, style, gapBefore: 0 }] : typoPieces(tok, style)) {
+        const lead = pc.gapBefore * sz;
+        const width = measure(pc.text, pc.style, sz, i.sc) + lead;
+        atom.pieces.push({ text: pc.text, style: pc.style, sc: i.sc || undefined, sup: i.sup || undefined, grey: i.code || undefined, href: i.href, width, lead: lead || undefined });
+        atom.width += width;
+      }
     }
   }
   flush();

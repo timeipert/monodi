@@ -8,7 +8,7 @@ import { PRINT_PDF_DEFAULTS, pdfPageFormat } from './pdf-defaults';
 import { layoutPdfLine } from './pdf-layout';
 import { sanitizeNotationColor } from './notation-color';
 import { ClefDisplayMode, sanitizeClefDisplayMode, shouldShowClef } from './clef-policy';
-import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, apparatusComments, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, apparatusComments, isMiSignComment, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
 import { paratextSpacing } from './print/paratext-spacing';
 import { resolvePrintOptions } from './print/print-options';
 import { layoutSignature } from './print/signature';
@@ -136,6 +136,13 @@ export interface PdfExportOptions {
   notationDocumentation?: boolean;
   /** The neume tree of each manuscript in the notation documentation (needs `notationDocumentation`). */
   neumeTree?: boolean;
+  /**
+   * Cross-references are links (a PDF for the screen, not for print): the bracket of a comment leads to its entry in the critical
+   * apparatus and back, the signature of an entry to its section, the framed number of a document to the document, a row of the
+   * contents and the page references of a manuscript to their page. They look like the text around them: no underline, no colour.
+   * Default: no.
+   */
+  internalLinks?: boolean;
   /** Several documents: the contents table on the title page (needs a title page). Default: yes. */
   contents?: boolean;
   /** Several documents: every document starts on a new page. Default: no — they run on in one flow. */
@@ -217,6 +224,8 @@ export interface PdfExportStats {
   outline: { label: string; page: number; depth: number }[];
   /** Pages in front of the edition: the cover and the title page / contents (the contents may take several). */
   frontPages?: number;
+  /** With `internalLinks`: how many links inside the PDF were made (cross-references, contents rows, page references). */
+  links?: number;
   /** The PDF itself when `output` was 'blob'. */
   blob?: Blob;
   /** Where the time went (ms): render, measure, svg (drawing the notes), apparatus, save, total. */
@@ -304,9 +313,12 @@ export class PdfExportService {
         txt = '';
       }
       // the lyric starts at the first note head (right of the clef)
-      const lyricShift = geom.shiftUnits >= 0 ? Math.max(0, geom.shiftUnits - 0.5) * SCALE : 0;
+      let lyricShift = geom.shiftUnits >= 0 ? Math.max(0, geom.shiftUnits - 0.5) * SCALE : 0;
       // a syllable without text keeps the gap a lyric would give it, so that text-less chants set like texted ones
       const finalSecWidth = Math.max(svgWidth + (skipEmpty && !txt ? c.extraSyllableSpacing : 0), lyricShift + textWidth + c.extraSyllableSpacing - 12 * SCALE);
+      // an ellipsis between two stretches of staff ("PO– SU– ISTI … AL– LE–") stands in the middle of its gap, level with the
+      // ends of the staves, not at the left of it
+      if (txt && /^[\u2026.]+$/.test(txt) && lp.syllableType === 'WithoutNotes') lyricShift = Math.max(0, (finalSecWidth - textWidth) / 2);
 
       // room above the top staff line that is actually needed (negative trim = very high notes)
       let trimUnits = 0;
@@ -517,9 +529,16 @@ export class PdfExportService {
           doc.setTextColor(0, 0, 0);
           doc.rect(x, baseline - fs * 0.82 - 2, w, fs + 4);
           doc.text(text, x + 3.5, baseline);
+          linkPlace('doc:' + label, baseline - fs - 6);
           return w;
         };
-        const drawBox = (label: string, baseline: number, fs: number) => { drawBoxAt(label, pdfMarginLeft, baseline, fs, textX - pdfMarginLeft - 5); };
+        const drawBox = (label: string, baseline: number, fs: number): number => drawBoxAt(label, pdfMarginLeft, baseline, fs, textX - pdfMarginLeft - 5);
+        /** Makes the frame just drawn at the left margin (`drawBox` with the same baseline and size) a link to `to`. */
+        const linkBoxTo = (label: string, baseline: number, fs: number, to: string): void => {
+          doc.setFont(fontFamily, 'normal');
+          doc.setFontSize(fs);
+          if (label) linkArea(pdfMarginLeft, baseline - fs * 0.82 - 2, Math.min(doc.getTextWidth(label) + 7, textX - pdfMarginLeft - 5), fs + 4, to);
+        };
         /** "2P siehe 1P": a related document that another one already shows, as the printed volume points to it — two frames and one word. */
         const drawSeeLine = (note: SeeNote): void => {
           const fs = pdfFontSize + 1;
@@ -590,6 +609,26 @@ export class PdfExportService {
         let suppressDocRule = false;
         /** True while `dryRun` measures: code with side effects beyond drawing (cross references, outline entries) skips them. */
         let dry = false;
+        // ── Links inside the PDF (option `internalLinks`) ─────────────────────────────────────
+        // While the pages are laid out, the clickable areas and the places they lead to are only noted, each with the page it is on;
+        // the links are made at the end, when the title pages are all there and the page numbers are final. A link whose place
+        // was not drawn is left out.
+        const links = opts.internalLinks === true;
+        type LinkPlace = { page: number; front: boolean; y: number };
+        const linkAreas: { page: number; front: boolean; x: number; y: number; w: number; h: number; to: string | { shown: number } }[] = [];
+        const linkPlaces = new Map<string, LinkPlace>();
+        const currentPage = (): number => (doc as any).internal.getCurrentPageInfo().pageNumber;
+        const linkArea = (x: number, y: number, w: number, h: number, to: string | { shown: number }): void => {
+          if (!links || dry || !(w > 0)) return;
+          const page = currentPage();
+          linkAreas.push({ page, front: page <= titlePageCount, x, y, w, h, to });
+        };
+        /** The place `key` stands for: its first drawing wins (the edition comes before the apparatus). */
+        const linkPlace = (key: string, y: number): void => {
+          if (!links || dry || linkPlaces.has(key)) return;
+          const page = currentPage();
+          linkPlaces.set(key, { page, front: page <= titlePageCount, y });
+        };
         const drawBoldLines = (text: string, x: number, size: number, width: number, color = 0): void => {
           doc.setFont(fontFamily, 'bold');
           doc.setFontSize(size);
@@ -624,8 +663,8 @@ export class PdfExportService {
             if (multiPart) {
               cursorY += 4;
               if (!dry) crossRefs.push({ page: doc.getNumberOfPages(), y: cursorY + 7.5, ji });
-              cursorY += 7.5 + 36;
-            } else cursorY += 18;
+              cursorY += 7.5 + 24;
+            } else cursorY += 14;
             suppressDocRule = true;
           } else cursorY += 4;
           doc.setTextColor(0, 0, 0);
@@ -786,7 +825,7 @@ export class PdfExportService {
           let started = false;
           let headPage = 0;
           let firstLineRecorded = false;
-          const onStart = () => { if (started) return; started = true; headPage = doc.getNumberOfPages(); docEntries.push({ job: ji, page: editionPage() }); docStart.push(headPage); };
+          const onStart = () => { if (started) return; started = true; headPage = doc.getNumberOfPages(); docEntries.push({ job: ji, page: editionPage() }); docStart.push(headPage); linkPlace(`start:${ji}`, cursorY - 6); };
           const flush = (need: number) => flushLead(need, onStart);
           if (gapBefore > 0) defer(gapBefore, () => { cursorY += gapBefore; }, true);
           if (multi && chapterFirst[ji] && chapterHeadings) {
@@ -818,6 +857,7 @@ export class PdfExportService {
               }
               suppressDocRule = false;
               drawBox(boxTextOf(ji), cursorY, fsH);
+              linkBoxTo(boxTextOf(ji), cursorY, fsH, `aphead:${ji}`);
               // the heading is whatever the settings list: fields, labels, styles
               flowHeading(headingParts(job.document, docHeadingFields, opts.settings, jobs.map((j) => j.document)), fsH);
               doc.setFont(fontFamily, 'normal');
@@ -827,6 +867,7 @@ export class PdfExportService {
             // The framed number (see boxMode) stands in the left margin, level
             // with the first title line, as the chant numbers do in the printed edition.
             drawBox(boxTextOf(ji), cursorY, pdfFontSize);
+            linkBoxTo(boxTextOf(ji), cursorY, pdfFontSize, `aphead:${ji}`);
             doc.setFontSize(titleFontSize);
             for (const line of doc.splitTextToSize(headerText, Math.max(60, pageWidth - pdfMarginRight - textX))) {
               checkPageOverflow(titleLineH);
@@ -903,7 +944,19 @@ export class PdfExportService {
             let bracketLevelsUsed = 0;
             /** Extra room under the system for the lower levels; call once the system's brackets are drawn. */
             const closeBracketLevels = (): number => { const extra = bracketLevelsUsed * BRACKET_LEVEL_STEP; drawnBrackets = []; bracketLevelsUsed = 0; return extra; };
-            const drawActiveBracket = (startX: number, endX: number, bY0: number, _label: string) => {
+            /** A line made of dashes (the bracket of a mi sign): `on` long, `off` apart. */
+            const dashedLine = (x1: number, y1: number, x2: number, y2: number, on = 1.3, off = 1): void => {
+               const len = Math.hypot(x2 - x1, y2 - y1);
+               if (len <= on) { doc.line(x1, y1, x2, y2); return; }
+               // whole dashes only, the last one ending exactly at the end so that both corners look alike
+               const n = Math.max(1, Math.round((len + off) / (on + off)));
+               const dash = (len - (n - 1) * off) / n;
+               for (let k = 0; k < n; k++) {
+                 const a = k * (dash + off) / len, b = (k * (dash + off) + dash) / len;
+                 doc.line(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a, x1 + (x2 - x1) * b, y1 + (y2 - y1) * b);
+               }
+            };
+            const drawActiveBracket = (startX: number, endX: number, bY0: number, dashed: boolean, idx: number) => {
                let level = 0;
                while (drawnBrackets.some((d) => d.level === level && startX < d.to + 1 && endX > d.from - 1)) level++;
                drawnBrackets.push({ from: startX, to: endX, level });
@@ -912,6 +965,15 @@ export class PdfExportService {
                const foot = Math.min(PDF_CORNER_FOOT, Math.max(1, (endX - startX) / 3));
                doc.setLineWidth(PDF_CORNER_WIDTH);
                doc.setDrawColor(PDF_CORNER_GREY, PDF_CORNER_GREY, PDF_CORNER_GREY);
+               // the bracket and the lyric above it lead to the entry of the comment in the apparatus
+               linkArea(startX, bY - PDF_CORNER_LEG - 9, endX - startX, PDF_CORNER_LEG + 10.5, `ap:${ji}:${idx}`);
+               if (dashed) {
+                 // a mi sign is a whole bracket made of dashes (a comment has only the corners): it reads as another element at first sight
+                 dashedLine(startX, bY - PDF_CORNER_LEG, startX, bY, 1, 0.8);
+                 dashedLine(startX, bY, endX, bY, 1.4, 0.9);
+                 dashedLine(endX, bY - PDF_CORNER_LEG, endX, bY, 1, 0.8);
+                 return;
+               }
                doc.line(startX, bY - PDF_CORNER_LEG, startX, bY);
                doc.line(startX, bY, startX + foot, bY);
                doc.line(endX, bY - PDF_CORNER_LEG, endX, bY);
@@ -920,11 +982,15 @@ export class PdfExportService {
         
             // The document in print order, straight from the model
             const blocks = documentBlocks(job.cont);
-            const firstSyllableUuid = VM.getSyllables(job.cont)[0]?.uuid ?? null;
+            // the clef stands at the first syllable that has a staff: a document may begin with a text-only stretch ("without staff lines")
+            const docSyllables = VM.getSyllables(job.cont);
+            const firstSyllableUuid = (docSyllables.find((sy) => sy.syllableType !== VM.SyllableType.WithoutNotes) ?? docSyllables[0])?.uuid ?? null;
         
             // Track active comments for drawing brackets
-            const activeBrackets: { [key: string]: { startX: number, startLineY: number, label: string, endUUID: string } } = {};
+            const activeBrackets: { [key: string]: { startX: number, startLineY: number, dashed: boolean, idx: number, endUUID: string } } = {};
             const documentComments = printableComments(job.cont);
+            // two comments on the same notes (a variant and a mi sign) are two brackets, so the key names the comment
+            const bracketKey = (c: any): string => `${c.startUUID}_${c.endUUID}_${documentComments.indexOf(c)}`;
             const commentAnchors = new Set<string>(documentComments.flatMap((c: any) => [c.startUUID, c.endUUID]));
         
             // Build a map of Syllable/LinePart UUID to all its nested commentable UUIDs (including notes)
@@ -1162,6 +1228,7 @@ export class PdfExportService {
                       doc.setFontSize(sig.size);
                       // Print edition: the signature's baseline sits ~2.9 pt above the bottom staff line; further lines stand above it.
                       const baseY = cursorY - trim + (80 - sysRawTops[pl.system]) * SCALE - 2.9;
+                      linkPlace(`sig:${ji}:${currentSignatures.join(' ')}`, baseY - 22);
                       sig.lines.forEach((line, li) => {
                         const w = doc.getTextWidth(line);
                         const x = sig.lines.length === 1 && pdfMarginLeft + w + 6 <= musicStartX ? pdfMarginLeft : sigRight - w;
@@ -1238,9 +1305,9 @@ export class PdfExportService {
                           lineHasBrackets = true;
                           for (let ci = 0; ci < startingComments.length; ci++) {
                               const c = startingComments[ci];
-                              const key = `${c.startUUID}_${c.endUUID}`;
-                              const idx = documentComments.indexOf(c) + 1;
-                              activeBrackets[key] = { startX: pl.x + m.lyricShift - 1, startLineY: lineStartY, label: `[${idx}]`, endUUID: c.endUUID };
+                              const idx = documentComments.indexOf(c);
+                              activeBrackets[bracketKey(c)] = { startX: pl.x + m.lyricShift - 1, startLineY: lineStartY, dashed: isMiSignComment(c), idx, endUUID: c.endUUID };
+                              linkPlace(`ed:${ji}:${idx}`, lineStartY - 8);
                           }
                       }
                   }
@@ -1250,7 +1317,7 @@ export class PdfExportService {
                      const bracketY = lineStartY + lineMaxHeight + bracketDrop(lineHasLyrics);
                      for (const key in activeBrackets) {
                          const b = activeBrackets[key];
-                         drawActiveBracket(b.startX, lastContentEndX, bracketY, b.label);
+                         drawActiveBracket(b.startX, lastContentEndX, bracketY, b.dashed, b.idx);
                      }
                      const lowerLevels = closeBracketLevels();
                  
@@ -1308,11 +1375,11 @@ export class PdfExportService {
                           lineHasBrackets = true;
                           for (let ci = 0; ci < endingComments.length; ci++) {
                               const c = endingComments[ci];
-                              const key = `${c.startUUID}_${c.endUUID}`;
+                              const key = bracketKey(c);
                               if (activeBrackets[key]) {
                                   const b = activeBrackets[key];
                                   const bracketY = lineStartY + lineMaxHeight + bracketDrop(lineHasLyrics);
-                                  drawActiveBracket(b.startX, pl.x + m.lyricShift + (m.lyricWidth > 0 ? m.lyricWidth : Math.max(4, m.svgWidth - m.lyricShift - 4)) + 1, bracketY, b.label);
+                                  drawActiveBracket(b.startX, pl.x + m.lyricShift + (m.lyricWidth > 0 ? m.lyricWidth : Math.max(4, m.svgWidth - m.lyricShift - 4)) + 1, bracketY, b.dashed, b.idx);
                                   delete activeBrackets[key];
                               }
                           }
@@ -1331,7 +1398,7 @@ export class PdfExportService {
                   bl.kind === 'zeile' && (bl.zeile.children || []).some((lp: any) => VM.getCommentableUUIDsOfLinePart(lp).includes(uuid)));
                 for (const key in activeBrackets) {
                     const b = activeBrackets[key];
-                    drawActiveBracket(b.startX, lastContentEndX, bracketY, b.label);
+                    drawActiveBracket(b.startX, lastContentEndX, bracketY, b.dashed, b.idx);
                     if (!endsLater(b.endUUID)) delete activeBrackets[key];
                 }
                 const lowerLevels = closeBracketLevels();
@@ -1471,6 +1538,7 @@ export class PdfExportService {
 
         // ── Critical apparatus of one document ──────────────────────────────────────────────
         const apparatusChapters = new Set<string>();   // chapters whose heading the apparatus has drawn
+        let headingAbove = false;   // a chapter heading was just drawn: the document below it follows closely
         const drawApparatusFor = async (job: PdfDocJob, ji: number) => {
           const jobParts = VM.getAllLineParts(job.cont);
           const hasComments = apparatusComments(job.cont).length > 0 || job.cont.globalComment;
@@ -1494,7 +1562,10 @@ export class PdfExportService {
                     apparatusChapters.add(chapterKeys[ji]);
                     const drawChapter = () => {
                         if (!dry) apHeadPage ||= doc.getNumberOfPages();
-                        cursorY += 10;
+                        // the heading begins a block: more room before it than between it and the first document below it
+                        // (the room before a document, `documentGap`, is left out for the first one after a heading)
+                        cursorY += atPageTop(cursorY, pageBox) ? 10 : 26;
+                        if (!dry) headingAbove = true;
                         if (chapterRows && !dry) apparatusOutline.push({ label: chapterLabelOf(ji), depth: 1, job: ji, page: editionPage() });
                         drawChapterBlock(ji, textX, textColumnW, false);
                     };
@@ -1507,9 +1578,12 @@ export class PdfExportService {
                 // (between its ID and its first entry, which is about one line), so the eye groups entries by document.
                 const documentGap = Math.max(6, fsD * 2.2);
                 defer(documentGap + fsD * 1.9 + 3, () => {
-                    if (!atPageTop(cursorY, pageBox)) cursorY += documentGap;
+                    if (!atPageTop(cursorY, pageBox) && !headingAbove) cursorY += documentGap;
+                    headingAbove = false;
                     apHeadPage ||= doc.getNumberOfPages();
                     drawBox(boxTextOf(ji), cursorY + fsD, fsD);
+                    linkBoxTo(boxTextOf(ji), cursorY + fsD, fsD, `start:${ji}`);
+                    linkPlace(`aphead:${ji}`, cursorY - 6);
                     doc.setFontSize(fsD);
                     doc.setFont(fontFamily, 'bold');
                     doc.setTextColor(0, 0, 0);
@@ -1539,6 +1613,8 @@ export class PdfExportService {
                 doc.text(t, x, y);
               },
               rect: (x, y, w, h) => { doc.setLineWidth(0.2); doc.setDrawColor(0, 0, 0); doc.rect(x, y, w, h); },
+              // the framed number of another document (a comment "wie 4P") leads to that document
+              boxLink: (x, y, w, h, text) => linkArea(x, y, w, h, 'doc:' + text),
             };
             const treeKit: TreeKit = {
               ...textKit,
@@ -1560,7 +1636,7 @@ export class PdfExportService {
             };
             /** One entry of the apparatus: how high it is and how it is drawn. An entry is never split, and
              *  the headings queued in front of it are drawn with it (on a new page if they do not fit together). */
-            type Entry = { h: number; /** baseline of the entry's first line, from its top */ labelY: number; draw: () => void };
+            type Entry = { h: number; /** baseline of the entry's first line, from its top */ labelY: number; draw: () => void; /** width of its lemma, the part that links back to the edition */ lemmaW?: number };
             const place = (e: Entry): void => {
               flushLead(e.h);
               if (!apEntryRecorded) { apEntryRecorded = true; stats.placement.apparatus.push({ job: ji, head: apHeadPage || doc.getNumberOfPages(), entry: doc.getNumberOfPages() }); }
@@ -1592,19 +1668,8 @@ export class PdfExportService {
                 // break into lines (words keep the style of their segment; glued words wrap together)
                 const lines = breakLines(segs, textColumnW, textKit);
                 const height = lines.length * lh;
-                return { h: height, labelY: fs, draw: () => {
-                lines.forEach((line, li) => {
-                    let cx = textX;
-                    const by = cursorY + fs + li * lh;
-                    for (const word of line) {
-                        cx += word.gapBefore;
-                        doc.setFont(fontFamily, word.style); doc.setFontSize(word.size);
-                        if (word.grey) doc.setTextColor(PDF_KEY_GREY, PDF_KEY_GREY, PDF_KEY_GREY); else doc.setTextColor(0, 0, 0);
-                        doc.text(word.w, cx, by);
-                        if (word.boxed) { doc.setLineWidth(0.2); doc.setDrawColor(0, 0, 0); doc.rect(cx - 1, by - word.size, word.width + 2, word.size + 2); }
-                        cx += word.width;
-                    }
-                });
+                return { h: height, labelY: fs, lemmaW: lemma ? textKit.width(lemma + ']', 'normal', fs) : 0, draw: () => {
+                drawLines(lines, textX, cursorY + fs, lh, textKit);
                 doc.setTextColor(0, 0, 0);
                 cursorY += height + pdfCommentBlockGap;
                 } };
@@ -1638,7 +1703,7 @@ export class PdfExportService {
               const lemmaLines = above ? breakLines([{ w: lemma, style: 'normal', size: pdfCommentFontSize }], textColumnW, textKit) : [];
               const aboveH = above ? lemmaLines.length * pdfCommentFontSize * 1.38 : 0;
               const mid = body.anchor ?? pdfCommentFontSize * 0.7;
-              return { h: aboveH + body.h, labelY: above ? pdfCommentFontSize : mid + pdfCommentFontSize * 0.33, draw: () => {
+              return { h: aboveH + body.h, labelY: above ? pdfCommentFontSize : mid + pdfCommentFontSize * 0.33, lemmaW: lemma ? (above ? linesWidth(lemmaLines) : colW) : 0, draw: () => {
               if (lemma) {
                 if (above) drawLines(lemmaLines, textX, cursorY + pdfCommentFontSize, pdfCommentFontSize * 1.38, textKit);
                 else textKit.draw(lemma, textX, cursorY + mid + pdfCommentFontSize * 0.33, 'normal', pdfCommentFontSize);
@@ -1691,9 +1756,14 @@ export class PdfExportService {
               doc.setFontSize(sig.size);
               doc.setTextColor(0, 0, 0);
               sig.lines.forEach((line, li) => doc.text(line, pdfMarginLeft, baseline - (sig.lines.length - 1 - li) * sig.size * 1.15));
+              // the signature leads to its section in the edition
+              const sigW = Math.max(0, ...sig.lines.map((line) => doc.getTextWidth(line)));
+              linkArea(pdfMarginLeft, baseline - sig.size * 0.85 - (sig.lines.length - 1) * sig.size * 1.15, sigW, sig.size * 1.1 + (sig.lines.length - 1) * sig.size * 1.15, `sig:${ji}:${text}`);
               doc.setFontSize(pdfFontSize);
             };
             let lastSignature = '';
+            const printable = printableComments(job.cont);
+            // every comment is an entry of its own, also when a neighbour reads the same (two E syllables with one comment each)
             for (const { c } of ordered) {
               const type = commentType(c);
               const entry = type === 'tree' && c.tree ? structuredEntry(c, (w) => layoutCommentTree(c.tree!, treeKit, w))
@@ -1702,7 +1772,16 @@ export class PdfExportService {
               const signature = commentSignature(job.cont, c);
               const label = signature && signature !== lastSignature ? signature : '';
               lastSignature = signature;
-              place(label ? { ...entry, draw: () => { drawSignature(label, cursorY + entry.labelY); entry.draw(); } } : entry);
+              const id = printable.indexOf(c);
+              place({ ...entry, draw: () => {
+                // the brackets of the edition lead here; the lemma leads back to the first of them
+                linkPlace(`ap:${ji}:${id}`, cursorY - 4);
+                // an entry whose tree gives the reading itself has no lemma column: the link then covers the start of its first cell
+                const lemmaLinkW = entry.lemmaW || Math.min(160, textKit.width(commentLemma(jobParts, c) || '', 'normal', pdfCommentFontSize));
+                linkArea(textX - 1, cursorY, Math.max(lemmaLinkW, 28) + 2, pdfCommentFontSize * 1.38, `ed:${ji}:${id}`);
+                if (label) drawSignature(label, cursorY + entry.labelY);
+                entry.draw();
+              } });
             }
             flushLead(0);   // headings of a document whose comments drew nothing
         };
@@ -1751,7 +1830,7 @@ export class PdfExportService {
                 let cx = x + dx + p.x;
                 for (const r of smallCapsRuns(p.text, 'mixed')) { doc.setFontSize(r.big ? ps : ps * SMALL_CAPS); doc.text(r.text, cx, py); cx += doc.getTextWidth(r.text); }
                 doc.setFontSize(ps);
-              } else doc.text(p.text, x + dx + p.x, py);
+              } else doc.text(p.text, x + dx + p.x + (p.lead ?? 0), py);
               // a link stays clickable; in print it is plain text, as in the printed volume
               const url = p.href ? safeHref(p.href) : null;
               if (url) doc.link(x + dx + p.x, by - size, p.width, size + 2, { url });
@@ -2252,7 +2331,7 @@ export class PdfExportService {
             if (multi) {
               // the manuscript as a chapter heading, like in the apparatus
               checkPageOverflow(80);
-              if (k > 0) cursorY += 14;
+              if (k > 0) cursorY += 22;   // more room before the heading than after it
               cursorY += 10;
               descriptionOutline.push({ label: sourceLabelOf(ji), job: ji, page: editionPage() });
               drawChapterBlock(ji, textX, textColumnW, false, true);
@@ -2426,7 +2505,9 @@ export class PdfExportService {
             if (opts.newPagePerDocument) { doc.addPage(); cursorY = pdfMarginTop; }
             // otherwise the next document follows with a gap (left out at the top of a page); its headings,
             // metadata and first system are kept together by `layoutDocument`
-            else gap = pdfVerticalSpace * 2 + 6;
+            // A manuscript's heading begins a block: more room before it than inside the block (between the heading and the
+            // first document), as white space joins what belongs together.
+            else gap = pdfVerticalSpace * (multi && chapterFirst[ji] && chapterHeadings ? 4 : 2) + 6;
           }
           await layoutDocument(jobs[ji], ji, gap);
           if (multi && showBox) {
@@ -2676,6 +2757,8 @@ export class PdfExportService {
               }
               doc.setTextColor(0, 0, 0);
               doc.text(pageStr, pageX, y);
+              // the row leads to the page it names
+              if (r.page > 0) linkArea(ix, y - lineH * 0.75, pageX + doc.getTextWidth(pageStr) - ix, lineH, { shown: r.page });
               const dotStep = doc.getTextWidth(' .');
               const n = Math.floor((pageX - 5 - (endX + 6)) / dotStep);
               if (n > 1) {
@@ -2702,23 +2785,48 @@ export class PdfExportService {
         // References from each manuscript's start in the edition to its other parts
         for (const ref of crossRefs) {
           const firstOf = (list: { job: number; page: number }[]) => list.find((x) => chapterKeyOf(jobs[x.job]) === chapterKeyOf(jobs[ref.ji]))?.page;
-          const parts: string[] = [];
+          const parts: { text: string; shown: number }[] = [];
           const descPage = firstOf(descriptionOutline);
           const notPage = firstOf(notationOutline);
           const appPage = firstOf(apparatusOutline.filter((o) => o.depth === 1 || !chapterRows));
           // the other parts of the manuscript, in the order of the printed volume; the edition is where the reader is
           const section = sectionPages.get(chapterKeyOf(jobs[ref.ji]));
-          if (section) parts.push(`${section.title}: ${L.page} ${section.page}`);
-          if (descPage) parts.push(`${descriptionTitle}: ${L.page} ${descPage}`);
-          if (notPage) parts.push(`${L.notation}: ${L.page} ${notPage}`);
-          if (appPage) parts.push(`${L.apparatus}: ${L.page} ${appPage}`);
+          if (section) parts.push({ text: `${section.title}: ${L.page} ${section.page}`, shown: section.page });
+          if (descPage) parts.push({ text: `${descriptionTitle}: ${L.page} ${descPage}`, shown: descPage });
+          if (notPage) parts.push({ text: `${L.notation}: ${L.page} ${notPage}`, shown: notPage });
+          if (appPage) parts.push({ text: `${L.apparatus}: ${L.page} ${appPage}`, shown: appPage });
           if (!parts.length) continue;
           doc.setPage(ref.page + pageShift());
           doc.setFont(fontFamily, 'normal');
           doc.setFontSize(7.5);
           doc.setTextColor(60, 60, 60);
-          doc.text(parts.join(' | '), textX, ref.y);
+          doc.text(parts.map((p) => p.text).join(' | '), textX, ref.y);
           doc.setTextColor(0, 0, 0);
+          if (links) {
+            // each part leads to its page: its words, from the end of the one before
+            let x = textX;
+            for (const p of parts) {
+              const w = doc.getTextWidth(p.text);
+              doc.link(x, ref.y - 7.5, w, 10, { pageNumber: Math.max(1, p.shown - numberOffset + titlePageCount), magFactor: 'XYZ', top: pdfMarginTop });
+              x += w + doc.getTextWidth(' | ');
+            }
+          }
+        }
+
+        // The links inside the PDF, now that every page is where it stays (see `linkArea`)
+        if (links) {
+          let made = 0;
+          const finalPage = (page: number, front: boolean): number => (front ? page : page + pageShift());
+          for (const a of linkAreas) {
+            const dest = typeof a.to === 'string'
+              ? (() => { const p = linkPlaces.get(a.to); return p ? { page: finalPage(p.page, p.front), top: Math.max(0, p.y) } : null; })()
+              : { page: Math.max(1, a.to.shown - numberOffset + titlePageCount), top: pdfMarginTop };
+            if (!dest) continue;
+            doc.setPage(finalPage(a.page, a.front));
+            doc.link(a.x, a.y, a.w, a.h, { pageNumber: dest.page, magFactor: 'XYZ', top: dest.top });
+            made++;
+          }
+          stats.links = made;
         }
 
         // Page furniture. 'print' (default) follows the printed edition: a running head on

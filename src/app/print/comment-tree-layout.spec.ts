@@ -73,4 +73,36 @@ describe('layoutCommentTree', () => {
     expect(drawn).toEqual(['notes@5,5']);
     expect(box.h).toBe(30);
   });
+
+  it('breaks a row whose cells do not fit side by side into lines inside the margin; a bracket stays with the cell after it', () => {
+    const wide: TreeKit = { ...kit, notes: () => ({ w: 180, h: 30, anchor: 15, draw: (x, y) => drawn.push(`notes@${Math.round(x)},${Math.round(y)}`) }) };
+    const tree: any = { kind: 'CommentTreeGrid', id: 'g', items: [[
+      leaf({ kind: 'Notes', content: {} }), leaf({ kind: 'Text', content: 'wie 3C' }), leaf({ kind: 'Bracket' }), leaf({ kind: 'Notes', content: {} }),
+    ]] };
+    const box = layoutCommentTree(tree, wide, 250);
+    box.draw(0, 0, box.h);
+    expect(box.w).toBeLessThanOrEqual(250);                         // nothing runs over the margin
+    const at = (prefix: string) => drawn.filter((d) => d.startsWith(prefix)).map((d) => d.split('@')[1].split(',').map(parseFloat));
+    const [n1, n2] = at('notes');
+    expect(n2[1]).toBeGreaterThan(n1[1]);                          // the second staff stands below the first
+    const bracket = at(']')[0];
+    expect(bracket[0]).toBe(0);                                    // the bracket opens the second line, with its cell
+    expect(bracket[1]).toBeGreaterThan(n1[1]);
+  });
+});
+
+describe('layoutCommentTree: a scheme of short cells', () => {
+  it('gives all columns the width of the widest cell', () => {
+    drawn.length = 0;
+    const row = (xs: string[]) => xs.map((t) => leaf({ kind: 'Text', content: t }));
+    const tree: any = { kind: 'CommentTreeGrid', id: 'g', items: [row(['a', 'x', 'a', 'b']), row(['1A', '(2A)', '', '(3A)'])] };
+    const box = layoutCommentTree(tree, kit, 400);
+    box.draw(0, 0, box.h);
+    const xOf = (t: string) => Number(drawn.find((d) => d.startsWith(t + '@'))!.split('@')[1].split(',')[0]);
+    const colX = [xOf('a'), xOf('x'), drawn.filter((d) => d.startsWith('a@'))[1], xOf('b')].map((v) => (typeof v === 'string' ? Number(v.split('@')[1].split(',')[0]) : v));
+    const steps = colX.slice(1).map((v, i) => v - colX[i]);
+    // equal steps (the drawn x are rounded to whole points, so they may differ by one)
+    expect(Math.min(...steps)).toBeGreaterThan(20);
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(1);
+  });
 });

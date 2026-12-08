@@ -182,7 +182,41 @@ export function isMarkOnlyComment(c: Partial<Pick<Comment, 'commentType' | 'tree
   return !content && plainMarkup(c.text).trim() === '';
 }
 
-/** The comments of a document that get an entry in the critical apparatus: printable ones, without the pure marks. */
+/** "3." or "letzte": which note of a neume an editor means. */
+const NOTE_NUMBER = '(?:\\d+\\.|letzte)';
+/** One or several of them: "3.", "3. und 4.", "3., 16. und letzte". */
+const NOTE_NUMBERS = `${NOTE_NUMBER}(?:(?:,\\s*und\\s+|,\\s*|\\s+und\\s+)${NOTE_NUMBER})*`;
+/**
+ * The whole text of a comment that only names the "mi sign" (a sign of some sources that marks a note as "mi"):
+ * "mi-Zeichen.", "mi-Zeichen (3. Note).", "4. Note mi-Zeichen.". Anything more ("..., vermutlich irrtümlich") is a comment of its own.
+ */
+const MI_SIGN_ONLY = new RegExp(`^(?:${NOTE_NUMBERS}\\s+Noten?\\s+)?mi-?\\s?Zeichen(?:\\s*\\(${NOTE_NUMBERS}(?:\\s+Noten?)?\\))?\\.?$`, 'i');
+
+/**
+ * A comment that says nothing but "mi-Zeichen" (see `MI_SIGN_ONLY`), with a bracket and perhaps the numbers of the notes. It is an
+ * element of its own, not a variant: the edition draws its bracket dashed, the legend of the signs explains it and the critical
+ * apparatus has no entry for it. A category, an emendation flag or lines make it a comment again.
+ */
+export function isMiSignComment(c: Partial<Pick<Comment, 'commentType' | 'tree' | 'lines' | 'category' | 'emendation'>> & Pick<Comment, 'text'>): boolean {
+  if (c.category || c.emendation) return false;
+  const type = commentType(c);
+  if (type === 'lines') return false;
+  const texts: string[] = [];
+  if (type === 'text') texts.push(plainMarkup(c.text));
+  else {
+    if (plainMarkup(c.text) !== '') return false;
+    const walk = (t: CommentTree | undefined): void => {
+      if (!t) return;
+      if (t.kind === 'CommentTreeGrid') t.items.forEach((row) => row.forEach(walk));
+      else if (t.kind === 'CommentTreeLeaf' && t.content.kind === 'Text') texts.push(plainMarkup(t.content.content));
+    };
+    walk(c.tree);
+  }
+  const said = texts.filter(Boolean);
+  return said.length === 1 && MI_SIGN_ONLY.test(said[0]);
+}
+
+/** The comments of a document that get an entry in the critical apparatus: printable ones, without the pure marks and the mi signs. */
 export function apparatusComments(root: Pick<RootContainer, 'comments'> | null | undefined): Comment[] {
-  return printableComments(root).filter((c) => !isMarkOnlyComment(c));
+  return printableComments(root).filter((c) => !isMarkOnlyComment(c) && !isMiSignComment(c));
 }

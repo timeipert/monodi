@@ -1,4 +1,4 @@
-import { apparatusComments, commentLemma, commentSignature, commentStartIndex, firstTreeText, isMarkOnlyComment, isPlaceholderComment, plainMarkup, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { apparatusComments, commentLemma, commentSignature, commentStartIndex, firstTreeText, isMarkOnlyComment, isMiSignComment, isPlaceholderComment, plainMarkup, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
 import { BaseNote, NoteType, Syllable, SyllableType } from './types/model';
 
 const syl = (text: string, noteId: string): Syllable => ({
@@ -192,6 +192,38 @@ describe('marks without content', () => {
 
   it('leaves marks in the printable comments (the edition draws them) but not in the apparatus', () => {
     const root: any = { comments: [{ text: '', tree: grid(undecided) }, { text: 'kommentar' }] };
+    expect(printableComments(root).length).toBe(2);
+    expect(apparatusComments(root).map((c) => c.text)).toEqual(['kommentar']);
+  });
+});
+
+describe('the mi sign', () => {
+  const leaf = (content: any): any => ({ kind: 'CommentTreeLeaf', id: 'l', content });
+  const grid = (...cells: any[]): any => ({ kind: 'CommentTreeGrid', id: 'g', items: [cells] });
+  const withText = (text: string): any => ({ text: '', tree: grid(leaf({ kind: 'Notes', content: { children: [] } }), leaf({ kind: 'Bracket' }), leaf({ kind: 'Text', content: text })) });
+
+  it('recognises a comment that says nothing but mi sign, with or without the numbers of the notes', () => {
+    for (const text of ['mi-Zeichen.', 'mi-Zeichen', 'Mi-Zeichen.', 'mi-Zeichen (3. Note).', 'mi-Zeichen (3. Noten).', 'mi-Zeichen (3. und 19. Note).',
+      'mi-Zeichen (3., 11. und 19. Note).', '4. Note mi-Zeichen.', '3. und 4. Note mi-Zeichen.', '3., 16. und letzte Note  mi-Zeichen.', 'letzte Note mi-Zeichen.', '((mi-Zeichen))']) {
+      expect(isMiSignComment(withText(text))).withContext(text).toBeTrue();
+    }
+    expect(isMiSignComment({ text: 'mi-Zeichen.' })).toBeTrue();
+  });
+
+  it('keeps every comment that says more, or is something else', () => {
+    for (const text of ['mi-Zeichen, vermutlich irrtümlich.', 'mi-Zeichen auf –us impliziert b-molle', 'Das mi-Zeichen impliziert b molle, das nicht notiert ist.',
+      'mi-Zeichen (3. und 4. Note), bei der 4. Note irrtümlich.', 'Quilisma', '']) {
+      expect(isMiSignComment(withText(text))).withContext(text).toBeFalse();
+    }
+    expect(isMiSignComment({ ...withText('mi-Zeichen.'), category: 'variant' })).toBeFalse();
+    expect(isMiSignComment({ ...withText('mi-Zeichen.'), emendation: true })).toBeFalse();
+    expect(isMiSignComment({ text: '', commentType: 'lines', lines: [] })).toBeFalse();
+    expect(isMiSignComment({ text: 'mi-Zeichen.', tree: grid(leaf({ kind: 'Text', content: 'mi-Zeichen.' })) })).toBeFalse();
+    expect(isMiSignComment({ text: '', tree: grid(leaf({ kind: 'Text', content: 'mi-Zeichen.' }), leaf({ kind: 'Text', content: 'mi-Zeichen.' })) })).toBeFalse();
+  });
+
+  it('stays among the printable comments (the edition draws its bracket) but gets no apparatus entry', () => {
+    const root: any = { comments: [withText('mi-Zeichen (2. Note).'), { text: 'kommentar' }] };
     expect(printableComments(root).length).toBe(2);
     expect(apparatusComments(root).map((c) => c.text)).toEqual(['kommentar']);
   });

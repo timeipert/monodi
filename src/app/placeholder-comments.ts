@@ -1,6 +1,6 @@
 import { v4 as UUID } from 'uuid';
 import {
-  BaseNote, Comment, LinePartKind, Note, NoteType, RootContainer, Spaced, Syllable, SyllableType,
+  BaseNote, Comment, CommentTree, ContainerKind, LinePartKind, Note, NoteType, RootContainer, Spaced, Syllable, SyllableType,
   allNotes, getAllLineParts,
 } from './types/model';
 
@@ -202,4 +202,138 @@ export function syllableCommentsToPlaceholders(root: RootContainer, cfg: Placeho
     if (b) c.endUUID = placeholderOf(b);
   }
   return out;
+}
+
+/**
+ * A lone liquescent note far from its neighbour.
+ *
+ * A syllable whose only note is a liquescent one, more than an octave above or below the last note before it, is
+ * almost always an anchor of a comment (the note was the only thing a comment could be attached to), not a note that is
+ * sung. The print hides it, like a placeholder note; the notes hidden are listed so that they can be checked.
+ */
+export interface HiddenLeapNote {
+  /** UUID of the syllable that held the note. */
+  syllableUuid: string;
+  /** Text of the syllable (the lyric under the note). */
+  syllable: string;
+  /** The hidden note, as pitch and octave ("A5"). */
+  note: string;
+  /** The last note before it ("C3"). */
+  previous: string;
+  /** Distance in scale steps (an octave is 7). */
+  steps: number;
+}
+
+const STEP_OF: Record<string, number> = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+const stepNumber = (n: Pick<Note, 'base' | 'octave'>): number => n.octave * 7 + STEP_OF[n.base];
+const pitchName = (n: Pick<Note, 'base' | 'octave'>): string => `${n.base}${n.octave}`;
+
+/** Largest distance (scale steps) a lone liquescent note may have from the note before it: an octave. */
+export const LEAP_LIQUESCENT_MAX_STEPS = 7;
+
+/**
+ * Hides the lone liquescent notes that lie more than `maxSteps` scale steps from the last note before them (see
+ * `HiddenLeapNote`): the syllable keeps its type and text and loses the note; a comment that sat on the note moves onto the
+ * syllable. Mutates; returns the hidden notes in document order. Run after `normalizeDocumentComments`.
+ */
+export function hideLeapLiquescents(root: RootContainer, maxSteps = LEAP_LIQUESCENT_MAX_STEPS): HiddenLeapNote[] {
+  if (!root) return [];
+  const hidden: HiddenLeapNote[] = [];
+  let previous: Note | undefined;
+  const owner = new Map<string, Syllable>();
+  for (const lp of getAllLineParts(root)) {
+    if (lp.kind !== LinePartKind.Syllable) continue;
+    const notes = syllableNotes(lp);
+    if (!notes.length) continue;
+    if (notes.length === 1 && notes[0].liquescent && previous && Math.abs(stepNumber(notes[0]) - stepNumber(previous)) > maxSteps) {
+      hidden.push({ syllableUuid: lp.uuid, syllable: String(lp.text ?? ''), note: pitchName(notes[0]), previous: pitchName(previous), steps: Math.abs(stepNumber(notes[0]) - stepNumber(previous)) });
+      owner.set(notes[0].uuid, lp);
+      continue;     // the hidden note is not "the note before" for the next syllable
+    }
+    const main = lp.notes ? allNotes(lp.notes) : [];     // the first voice: the line the ear follows
+    previous = main.length ? main[main.length - 1] : previous;
+  }
+  if (!hidden.length) return hidden;
+  for (const c of root.comments ?? []) {
+    for (const key of ['startUUID', 'endUUID'] as const) {
+      const s = owner.get(c[key]);
+      if (s) c[key] = s.uuid;
+    }
+  }
+  const gone = new Set(hidden.map((h) => h.syllableUuid));
+  for (const lp of getAllLineParts(root)) {
+    if (lp.kind === LinePartKind.Syllable && gone.has(lp.uuid)) {
+      lp.notes = emptySpaced();
+      if (lp.additionalMelodies) lp.additionalMelodies = lp.additionalMelodies.map(emptySpaced);
+    }
+  }
+  return hidden;
+}
+
+/**
+ * A text-only stretch without staff lines.
+ *
+ * In a stretch of text that has no notation ("<Quem queritis in sepulcro>", the syllables "without staff lines") the two
+ * ends often carry a comment through a lone note: those syllables are "normal", so once their note is gone they would show
+ * a stub of staff lines next to the bare syllables. A normal syllable without notes that stands next to a syllable
+ * "without staff lines" becomes one itself, run by run (the neighbour of a changed syllable counts too), so the stretch has
+ * no staff at all. A normal syllable without notes between syllables with notes keeps its staff. Mutates; returns the
+ * number of syllables changed. Run after the placeholder and leap steps.
+ */
+export function joinBareRuns(root: RootContainer): number {
+  if (!root) return 0;
+  const parts = getAllLineParts(root).filter((lp): lp is Syllable => lp.kind === LinePartKind.Syllable);
+  const emptyNormal = (s: Syllable) => s.syllableType === SyllableType.Normal && syllableNotes(s).length === 0;
+  let changed = 0;
+  for (let again = true; again;) {
+    again = false;
+    parts.forEach((s, i) => {
+      if (!emptyNormal(s)) return;
+      if (parts[i - 1]?.syllableType === SyllableType.WithoutNotes || parts[i + 1]?.syllableType === SyllableType.WithoutNotes) {
+        s.syllableType = SyllableType.WithoutNotes;
+        changed++;
+        again = true;
+      }
+    });
+  }
+  return changed;
+}
+
+/**
+ * The notation cells of the comment trees of a document ("reading ] variant" with notes on both sides), each wrapped as a
+ * small root so that the rules for a whole document apply to it as they are. The wrappers share their syllables with the
+ * tree: what a rule changes is changed in the tree.
+ */
+export function commentTreeNotation(root: RootContainer): RootContainer[] {
+  const out: RootContainer[] = [];
+  const visit = (tree: CommentTree | undefined): void => {
+    if (!tree) return;
+    if (tree.kind === 'CommentTreeGrid') { for (const row of tree.items ?? []) for (const cell of row) visit(cell); return; }
+    if (tree.kind !== 'CommentTreeLeaf' || tree.content.kind !== 'Notes') return;
+    out.push({ kind: ContainerKind.RootContainer, uuid: tree.id, children: [tree.content.content as any], comments: [], documentType: root.documentType } as RootContainer);
+  };
+  for (const c of root?.comments ?? []) visit(c.tree);
+  visit(root?.globalComment);
+  return out;
+}
+
+/** What `HiddenLeapNote` plus the place it was found: `comment` for a note inside a comment tree, else `edition`. */
+export type HiddenLeapNoteIn = HiddenLeapNote & { place: 'edition' | 'comment' };
+
+/**
+ * The same rules as for the edition, applied to the notation inside the comment trees: a syllable that holds nothing but
+ * placeholder notes loses them (when `placeholderNotes` is set), a lone liquescent note far from its neighbour is hidden
+ * (`hideLeaps`), and the ends of a text-only stretch join it. A tree repeats the notes of its document: where the edition
+ * shows no note, the tree should show none either. Mutates; returns the notes hidden by the leap rule.
+ */
+export function cleanCommentTreeNotation(root: RootContainer, settings: PlaceholderSettings | null | undefined, hideLeaps: boolean): HiddenLeapNoteIn[] {
+  const hidden: HiddenLeapNoteIn[] = [];
+  const cfg = placeholderConfigFromSettings(settings);
+  const clear = !!settings?.placeholderNotes && clearLonePlaceholdersEnabled(settings);
+  for (const part of commentTreeNotation(root)) {
+    if (clear) clearLonePlaceholderSyllables(part, cfg);
+    if (hideLeaps) hidden.push(...hideLeapLiquescents(part).map((h) => ({ ...h, place: 'comment' as const })));
+    if (clear || hideLeaps) joinBareRuns(part);
+  }
+  return hidden;
 }

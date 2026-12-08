@@ -1,3 +1,5 @@
+import { typo, typoPieces } from './typography';
+
 /**
  * The apparatus' text markup and line breaking, independent of jsPDF (the caller supplies how to
  * measure and draw): plain = italic, ((quoted)) = roman, [[SIGLUM]] = bold small capitals,
@@ -5,12 +7,17 @@
  */
 export type FontStyle = 'normal' | 'italic' | 'bold';
 export interface Seg { w: string; style: FontStyle; size: number; grey?: boolean; boxed?: boolean; sep?: boolean }
-export interface Word extends Seg { width: number; gapBefore: number }
+/** `join`: continues the piece before it without a space (a word set in several pieces); `pad`: room inside a frame, both sides. */
+export interface Word extends Seg { width: number; gapBefore: number; join?: boolean; pad?: number }
+/** Room between a frame and the text inside it (pt, each side). */
+export const BOX_PAD = 1.6;
 
 export interface TextKit {
   width(text: string, style: FontStyle, size: number): number;
   draw(text: string, x: number, y: number, style: FontStyle, size: number, grey?: boolean): void;
   rect(x: number, y: number, w: number, h: number): void;
+  /** Called for every framed word after it is drawn (a screen PDF makes the number of a document a link to it). */
+  boxLink?(x: number, y: number, w: number, h: number, text: string): void;
 }
 
 /**
@@ -48,11 +55,19 @@ export function markupSegments(text: string, fs: number): Seg[] {
 export function breakLines(segs: Seg[], maxW: number, kit: TextKit): Word[][] {
   const lines: Word[][] = [[]];
   let x = 0;
-  segs.forEach((seg, si) => {
+  /** Takes back the last word of a line with all its pieces. */
+  const popWord = (line: Word[]): Word[] => { const out: Word[] = []; while (line.length) { const w = line.pop()!; out.unshift(w); if (!w.join) break; } return out; };
+  segs.forEach((seg0, si) => {
+    const seg: Seg = { ...seg0, w: typo(seg0.w) };
     const startsWithSpace = /^\s/.test(seg.w);
     const words = seg.w.split(/\s+/).filter(Boolean);
     words.forEach((w, wi) => {
-      const width = kit.width(w, seg.style, seg.size);
+      // a word may be set in several pieces (upright brackets inside italics, the commas of a number list, a framed word)
+      const pad = seg.boxed ? BOX_PAD : 0;
+      const pieces = (seg.boxed ? [{ text: w, style: seg.style, gapBefore: 0 }] : typoPieces(w, seg.style)).map((pc, k): Word => ({
+        ...seg, w: pc.text, style: pc.style, width: kit.width(pc.text, pc.style, seg.size) + 2 * pad, gapBefore: k ? pc.gapBefore * seg.size : 0, join: k > 0, pad: pad || undefined,
+      }));
+      const width = pieces.reduce((a, pc) => a + pc.gapBefore + pc.width, 0);   // the first piece's gap is set below
       const spaceW = kit.width(' ', 'normal', seg.size);
       const first = lines[lines.length - 1].length === 0;
       const glue = !first && wi === 0 && si > 0 && !startsWithSpace && !seg.sep && !/\s$/.test(segs[si - 1].w) && seg.style !== 'normal';
@@ -60,14 +75,15 @@ export function breakLines(segs: Seg[], maxW: number, kit: TextKit): Word[][] {
       if (!first && x + gap + width > maxW) {
         // a glued word ("AH" + ")." ) never lands alone on the next line: its predecessor comes along
         const cur = lines[lines.length - 1];
-        const carry = glue && cur.length > 1 ? cur.pop()! : null;
+        const carry = glue && cur.length > 1 ? popWord(cur) : null;
         const next: Word[] = [];
-        if (carry) next.push({ ...carry, gapBefore: 0 });
-        next.push({ ...seg, w, width, gapBefore: 0 });
+        if (carry) next.push(...carry.map((c, k) => (k ? c : { ...c, gapBefore: 0 })));
+        pieces[0].gapBefore = 0;
+        next.push(...pieces);
         lines.push(next);
-        x = (carry ? carry.width : 0) + width;
+        x = (carry ? carry.reduce((a, c) => a + c.gapBefore + c.width, 0) : 0) + width;
       }
-      else { lines[lines.length - 1].push({ ...seg, w, width, gapBefore: gap }); x += gap + width; }
+      else { pieces[0].gapBefore = gap; lines[lines.length - 1].push(...pieces); x += gap + width; }
     });
   });
   return lines.filter((l, i) => l.length || i === 0);
@@ -84,8 +100,11 @@ export function drawLines(lines: Word[][], x: number, y: number, lh: number, kit
     const by = y + li * lh;
     for (const w of line) {
       cx += w.gapBefore;
-      kit.draw(w.w, cx, by, w.style, w.size, w.grey);
-      if (w.boxed) kit.rect(cx - 1, by - w.size, w.width + 2, w.size + 2);
+      kit.draw(w.w, cx + (w.pad ?? 0), by, w.style, w.size, w.grey);
+      if (w.boxed) {
+        kit.rect(cx, by - w.size, w.width, w.size + 2);
+        kit.boxLink?.(cx, by - w.size, w.width, w.size + 2, w.w);
+      }
       cx += w.width;
     }
   });

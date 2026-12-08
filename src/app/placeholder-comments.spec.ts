@@ -2,7 +2,7 @@ import {
   BaseNote, Comment, ContainerKind, DocumentType, LinePartKind, NoteType, RootContainer, Syllable, SyllableType, allNotes, getSyllables,
 } from './types/model';
 import {
-  DEFAULT_PLACEHOLDER_CONFIG, applyPlaceholderImport, clearLonePlaceholderSyllables, clearLonePlaceholdersEnabled, importPlaceholderCommentsEnabled, placeholderImportEnabled, isPlaceholderNote, parsePlaceholderPitch, parsePlaceholderPitches,
+  DEFAULT_PLACEHOLDER_CONFIG, applyPlaceholderImport, cleanCommentTreeNotation, commentTreeNotation, hideLeapLiquescents, joinBareRuns, clearLonePlaceholderSyllables, clearLonePlaceholdersEnabled, importPlaceholderCommentsEnabled, placeholderImportEnabled, isPlaceholderNote, parsePlaceholderPitch, parsePlaceholderPitches,
   placeholderCommentsToSyllables, placeholderConfigFromSettings, syllableCommentsToPlaceholders,
 } from './placeholder-comments';
 
@@ -271,5 +271,105 @@ describe('applyPlaceholderImport', () => {
     expect(clearLonePlaceholdersEnabled(undefined)).toBeTrue();
     expect(clearLonePlaceholdersEnabled({})).toBeTrue();
     expect(clearLonePlaceholdersEnabled({ clearLonePlaceholders: false })).toBeFalse();
+  });
+});
+
+describe('hideLeapLiquescents', () => {
+  it('hides a lone liquescent note more than an octave from the note before it, moves its comment to the syllable and lists it', () => {
+    const r = root([
+      syl('s1', 'fi-', [note('n1', BaseNote.E, 4)]),
+      syl('s2', 'li-', [note('n2', BaseNote.A, 5, true)]),
+      syl('s3', 'us', [note('n3', BaseNote.D, 4)]),
+    ], [comment('n2', 'n2')]);
+    const hidden = hideLeapLiquescents(r);
+    expect(hidden).toEqual([{ syllableUuid: 's2', syllable: 'li-', note: 'A5', previous: 'E4', steps: 10 }]);
+    const [, s2] = getSyllables(r);
+    expect(allNotes(s2.notes)).toEqual([]);
+    expect(s2.text).toBe('li-');
+    expect(r.comments[0].startUUID).toBe('s2');
+    expect(r.comments[0].endUUID).toBe('s2');
+  });
+
+  it('leaves a liquescent note within the octave, a leap that is not liquescent, and a syllable with several notes alone', () => {
+    const r = root([
+      syl('s1', 'a', [note('n1', BaseNote.E, 4)]),
+      syl('s2', 'b', [note('n2', BaseNote.E, 5, true)]),                                 // exactly an octave
+      syl('s3', 'c', [note('n3', BaseNote.G, 6)]),                                       // a leap, but not liquescent
+      syl('s4', 'd', [note('n4', BaseNote.A, 3, true), note('n5', BaseNote.B, 3)]),     // not alone
+    ], []);
+    expect(hideLeapLiquescents(r)).toEqual([]);
+    expect(getSyllables(r).map((s) => allNotes(s.notes).length)).toEqual([1, 1, 1, 2]);
+  });
+
+  it('measures from the last note before it, whatever is hidden in between, and not for the first note of a document', () => {
+    const r = root([
+      syl('s0', 'x', [note('n0', BaseNote.A, 5, true)]),                                 // nothing before it
+      syl('s1', 'y', [note('n1', BaseNote.C, 4), note('n2', BaseNote.D, 4)]),
+      syl('s2', 'z', [note('n3', BaseNote.D, 6, true)]),                                 // 14 steps above D4
+    ], []);
+    expect(hideLeapLiquescents(r).map((h) => h.syllableUuid)).toEqual(['s2']);
+  });
+});
+
+describe('joinBareRuns', () => {
+  const bare = (uuid: string, text: string) => ({ ...syl(uuid, text, [note('x' + uuid, BaseNote.A, 4)], SyllableType.WithoutNotes) });
+  const empty = (uuid: string, text: string) => ({ ...syl(uuid, text, []), notes: { spaced: [{ nonSpaced: [{ grouped: [] }] }] } });
+  const types = (r: RootContainer) => getSyllables(r).map((s) => s.syllableType);
+
+  it('makes the ends of a text-only stretch bare, run by run', () => {
+    const r = root([empty('a', '<Quem'), bare('b', 'queritis'), bare('c', 'in'), empty('d', 'sepulcro>'), syl('e', 'o', [note('n', BaseNote.E, 4)])], []);
+    expect(joinBareRuns(r)).toBe(2);
+    expect(types(r)).toEqual([SyllableType.WithoutNotes, SyllableType.WithoutNotes, SyllableType.WithoutNotes, SyllableType.WithoutNotes, SyllableType.Normal]);
+  });
+
+  it('keeps the staff of an empty syllable between syllables with notes', () => {
+    const r = root([syl('a', 'a', [note('n1', BaseNote.E, 4)]), empty('b', 'b'), syl('c', 'c', [note('n2', BaseNote.E, 4)])], []);
+    expect(joinBareRuns(r)).toBe(0);
+    expect(types(r)[1]).toBe(SyllableType.Normal);
+  });
+
+  it('follows a chain of empty syllables from a bare one', () => {
+    const r = root([bare('a', 'a'), empty('b', 'b'), empty('c', 'c'), syl('d', 'd', [note('n', BaseNote.E, 4)])], []);
+    expect(joinBareRuns(r)).toBe(2);
+    expect(types(r)).toEqual([SyllableType.WithoutNotes, SyllableType.WithoutNotes, SyllableType.WithoutNotes, SyllableType.Normal]);
+  });
+});
+
+describe('the notation inside comment trees', () => {
+  /** A document whose one comment has a tree with a notation cell ("p<a-", "cem>") and a text cell. */
+  const withTree = (): RootContainer => {
+    const r = root([syl('m1', 'p<a-', [note('mn1', BaseNote.E, 4)]), syl('m2', 'cem>', [note('mn2', BaseNote.A, 5, true)])], [comment('mn2', 'mn2')]);
+    const cell = { kind: ContainerKind.ZeileContainer, uuid: 'tz', children: [syl('t1', 'p<a-', [note('tn1', BaseNote.E, 4)]), syl('t2', 'cem>', [note('tn2', BaseNote.A, 5, true)])] };
+    r.comments[0].tree = { kind: 'CommentTreeGrid', id: 'g', items: [[
+      { kind: 'CommentTreeLeaf', id: 'l1', content: { kind: 'Notes', content: cell as any } },
+      { kind: 'CommentTreeLeaf', id: 'l2', content: { kind: 'Text', content: 'korrigiert' } },
+    ]] } as any;
+    return r;
+  };
+  const treeNotes = (r: RootContainer) => commentTreeNotation(r).flatMap((w) => getSyllables(w).map((s) => allNotes(s.notes).length));
+
+  it('wraps each notation cell as a root of its own', () => {
+    expect(treeNotes(withTree())).toEqual([1, 1]);
+    expect(commentTreeNotation(root([], []))).toEqual([]);
+  });
+
+  it('clears a lone placeholder note in the tree as in the edition, and leaves the edition to its own rule', () => {
+    const r = withTree();
+    expect(cleanCommentTreeNotation(r, { placeholderNotes: 'F3, D6, A5' }, false)).toEqual([]);
+    expect(treeNotes(r)).toEqual([1, 0]);
+    expect(getSyllables(r).map((s) => allNotes(s.notes).length)).toEqual([1, 1]);   // the document itself is not touched here
+  });
+
+  it('hides a lone liquescent leap in the tree and lists it as a note of a comment', () => {
+    const r = withTree();
+    const hidden = cleanCommentTreeNotation(r, undefined, true);
+    expect(hidden.map((h) => [h.syllable, h.note, h.previous, h.steps, h.place])).toEqual([['cem>', 'A5', 'E4', 10, 'comment']]);
+    expect(treeNotes(r)).toEqual([1, 0]);
+  });
+
+  it('does nothing when neither rule is on', () => {
+    const r = withTree();
+    expect(cleanCommentTreeNotation(r, undefined, false)).toEqual([]);
+    expect(treeNotes(r)).toEqual([1, 1]);
   });
 });

@@ -57,6 +57,8 @@ interface DialogOptions {
   cover: boolean;
   /** The cover and the title page count as pages (the edition begins at page 3). */
   countFront: boolean;
+  /** Cross-references are links (a PDF for the screen). */
+  internalLinks: boolean;
 }
 
 const OPTIONS_KEY = (multi: boolean) => `monodi_pdf_dialog_${multi ? 'multi' : 'single'}`;
@@ -235,6 +237,13 @@ const COVER_KEY = 'monodi_pdf_cover_template';
                   <input class="form-check-input" type="checkbox" id="oCount" [(ngModel)]="o.countFront" [disabled]="busy" (ngModelChange)="save()">
                   <label class="form-check-label fw-medium" for="oCount">Number the pages from the cover</label>
                   <div class="form-text mt-0">As in a printed volume: cover and contents are pages 1 and 2, the edition begins at page 3. Off: the edition is page 1.</div>
+                </div>
+              }
+              @if (o.target === 'edition') {
+                <div class="form-check form-switch mb-1 mt-2">
+                  <input class="form-check-input" type="checkbox" id="oLinks" [(ngModel)]="o.internalLinks" [disabled]="busy" (ngModelChange)="save()">
+                  <label class="form-check-label fw-medium" for="oLinks">Clickable cross-references</label>
+                  <div class="form-text mt-0">For reading on a screen: the brackets lead to their entry in the apparatus and back, the framed numbers to their document, the contents to their pages. They look as before, without underline. Off for a PDF that is printed.</div>
                 </div>
               }
               @if (multi) {
@@ -584,7 +593,7 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
   heldTotal = 0;
   /** In the print list although marked "don't publish" (only possible with the switch off). */
   flaggedIn = 0;
-  o: DialogOptions = { target: 'edition', figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: true, contents: true, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false };
+  o: DialogOptions = { target: 'edition', figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: true, contents: true, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false, internalLinks: false };
   fileBase = '';
   busy = false;
   loadingMeta = false;
@@ -990,8 +999,8 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
   private loadOptions(): void {
     const multi = this.entries.length > 1;
     this.o = multi
-      ? { target: 'edition' as ExportTarget, figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: true, contents: true, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false }
-      : { target: 'content' as ExportTarget, figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: false, contents: false, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false };
+      ? { target: 'edition' as ExportTarget, figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: true, contents: true, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false, internalLinks: false }
+      : { target: 'content' as ExportTarget, figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: false, contents: false, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false, internalLinks: false };
     const stored = safeStorage.getJson<Partial<DialogOptions> | null>(OPTIONS_KEY(multi), null);
     if (stored && typeof stored === 'object') this.o = { ...this.o, ...stored };
     if (this.o.boxLabel !== 'none') this.o.boxLabel = 'number';   // older versions stored other labels
@@ -1102,6 +1111,7 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
           pageFormat: this.o.pageFormat === 'settings' ? undefined : this.o.pageFormat,
           title: this.title.trim(),
           countFrontPages: this.o.countFront,
+          internalLinks: this.o.target === 'edition' && this.o.internalLinks,
           cover: template && this.o.target === 'edition' ? { template, group: p.label, groupField: this.splitLabel(), groupParts: this.splitBy ? this.partsOf(p.entries) : undefined } : undefined,
           output: this.splitBy ? 'blob' : 'save',
           fileName: base + '.pdf',

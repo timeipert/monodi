@@ -8,7 +8,7 @@ import type { NgZone } from '@angular/core';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PdfDocJob, PdfExportOptions, PdfExportService } from '../../src/app/pdf-export.service';
-import { applyPlaceholderImport } from '../../src/app/placeholder-comments';
+import { applyPlaceholderImport, cleanCommentTreeNotation, hideLeapLiquescents, HiddenLeapNote, joinBareRuns } from '../../src/app/placeholder-comments';
 import { LoadedImage, setImageLoader } from '../../src/app/print/image-loader';
 import { TITLE_PRESETS, sanitizeTitleTemplate } from '../../src/app/print/title-page';
 import * as VM from '../../src/app/types/model';
@@ -74,10 +74,12 @@ export function useAssetsFrom(assetsRoot: string): void {
  *    pdfScale, relationTypes, relationFields …). Default: the print-edition defaults.
  *    `placeholderNotes` ("F3, D6, A5") switches on the removal of placeholder notes before printing: comments anchored on
  *    such notes move to the syllable, and a syllable holding nothing else loses them (src/app/placeholder-comments.ts).
- *    Without the key the notes are printed as they are.
+ *    Without the key the notes are printed as they are. `hideLeapLiquescents: true` hides every lone liquescent note that
+ *    lies more than an octave from the note before it (an anchor of a comment, not a sung note) and lists them in the
+ *    report (`hiddenNotes`). Both rules also apply to the notation inside the comment trees.
  *  - `options`: the choices of the print dialog (titlePage, contents, includeMetadata, apparatus, sourceDescriptions,
- *    newPagePerDocument, arrangeRelated, relatedAt, boxLabel, pageFormat, countFrontPages). Defaults: those of the dialog
- *    for several documents.
+ *    newPagePerDocument, arrangeRelated, relatedAt, boxLabel, pageFormat, countFrontPages, internalLinks). Defaults: those of
+ *    the dialog for several documents. `internalLinks: true` makes the cross-references clickable (a PDF for the screen).
  *  - `coverPages`: further pages behind the cover, each a template like `cover` (series page, title page, imprint).
  *  - `textParts`: parts of running text from Markdown, `{ front: [{ title, markdown }], report: [...], back: [...] }` (notes on
  *    the volume, introduction before the edition; literature sigla at the start of the critical report; indexes at the end).
@@ -105,6 +107,8 @@ export interface VolumeResult {
   notationProblems?: string[];
   /** Systems (staff lines) drawn in the edition part; 0 for a chant with notes means its notation was not drawn. */
   systems?: number;
+  /** Notes left out of the print (`settings.hideLeapLiquescents`), for checking. */
+  hiddenNotes?: (HiddenLeapNote & { documentId: string; source: string; place?: 'edition' | 'comment' })[];
   error?: string;
 }
 
@@ -114,7 +118,7 @@ const outsideAngular = { runOutsideAngular: <T>(f: () => T) => f(), run: <T>(f: 
 /** The dialog's choices for several documents (pdf-export-dialog.component.ts, loadOptions). */
 const MULTI_DEFAULTS: Partial<PdfExportOptions> = {
   titlePage: true, contents: true, includeMetadata: true, apparatus: true, sourceDescriptions: false, notationDocumentation: false,
-  neumeTree: false, newPagePerDocument: false, arrangeRelated: true, relatedAt: 'block', boxLabel: 'number', countFrontPages: false,
+  neumeTree: false, newPagePerDocument: false, arrangeRelated: true, relatedAt: 'block', boxLabel: 'number', countFrontPages: false, internalLinks: false,
 };
 
 export function orderDocs(docs: VolumeDoc[], order: string[] = []): VolumeDoc[] {
@@ -136,6 +140,7 @@ function coverOf(job: VolumeJob): PdfExportOptions['cover'] {
 }
 
 export async function renderVolume(docs: VolumeDoc[], job: VolumeJob = {}): Promise<VolumeResult> {
+  const hiddenNotes: (HiddenLeapNote & { documentId: string; source: string; place?: 'edition' | 'comment' })[] = [];
   try {
     const jobs: PdfDocJob[] = orderDocs(docs, job.order).map((d) => {
       const source = monodiSource(d.source);
@@ -144,6 +149,17 @@ export async function renderVolume(docs: VolumeDoc[], job: VolumeJob = {}): Prom
       // (`settings.placeholderNotes`, for example "F3, D6, A5") gets them applied here: a syllable that holds nothing but such
       // notes carries the comment itself and shows no note in print. Without the key the data is printed as it is.
       if (job.settings?.placeholderNotes) applyPlaceholderImport(cont, job.settings as any);
+      // `settings.hideLeapLiquescents`: a lone liquescent note more than an octave from the note before it anchors a comment;
+      // it is hidden in print and listed in the result (`hiddenNotes`) so that it can be checked.
+      if (job.settings?.hideLeapLiquescents) {
+        for (const h of hideLeapLiquescents(cont)) hiddenNotes.push({ ...h, place: 'edition', documentId: d.document?.dokumenten_id ?? '', source: d.document?.quelle_id ?? '' });
+      }
+      // the ends of a text-only stretch ("<Quem queritis in sepulcro>") held a note for the comment; without it they join the stretch
+      if (job.settings?.placeholderNotes || job.settings?.hideLeapLiquescents) joinBareRuns(cont);
+      // the notation inside the comment trees repeats the notes of the document: the same rules apply to it
+      for (const h of cleanCommentTreeNotation(cont, job.settings as any, !!job.settings?.hideLeapLiquescents)) {
+        hiddenNotes.push({ ...h, documentId: d.document?.dokumenten_id ?? '', source: d.document?.quelle_id ?? '' });
+      }
       return { document: monodiDocument(d.document), cont, source, sigle: source.quellensigle || '' };
     });
     if (!jobs.length) return { error: 'no document to print' };
@@ -157,7 +173,7 @@ export async function renderVolume(docs: VolumeDoc[], job: VolumeJob = {}): Prom
     if (!options.titlePage) options.contents = false;
     const stats = await exporter.exportDocuments(jobs, options);
     const pdf = new Uint8Array(await stats.blob!.arrayBuffer());
-    return { pdf, pages: stats.pages, documents: jobs.length, frontPages: stats.frontPages, outline: stats.outline, notationProblems: stats.notationProblems, systems: stats.systems };
+    return { pdf, pages: stats.pages, documents: jobs.length, frontPages: stats.frontPages, outline: stats.outline, notationProblems: stats.notationProblems, systems: stats.systems, hiddenNotes };
   } catch (e: any) {
     return { error: String(e?.stack ?? e) };
   }
