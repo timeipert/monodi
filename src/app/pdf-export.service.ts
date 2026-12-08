@@ -9,6 +9,7 @@ import { layoutPdfLine } from './pdf-layout';
 import { sanitizeNotationColor } from './notation-color';
 import { ClefDisplayMode, sanitizeClefDisplayMode, shouldShowClef } from './clef-policy';
 import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, apparatusComments, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { paratextSpacing } from './print/paratext-spacing';
 import { resolvePrintOptions } from './print/print-options';
 import { layoutSignature } from './print/signature';
 import { shiftVersoPages } from './print/facing-pages';
@@ -942,9 +943,14 @@ export class PdfExportService {
             let lastParatextBaselineY = 0;
             let paratextPending = false; // no staff drawn since the last paratext (structure rows in between don't count)
             let lastParatextPage = 0;
+            let lastParatextBelow = PDF_PARATEXT_BELOW;   // gap below the baseline of the last paratext before a system starts
+            let prevParatextAfter = 0;                    // what the paratext just queued adds below itself (pt), for collapsing with the next one
+            let prevBlockKind = '';
 
             for (let i = 0; i < blocks.length; i++) {
               const block = blocks[i];
+              const kindBefore = prevBlockKind;
+              prevBlockKind = block.kind;
               if (block.kind === 'formteil') {
                 // a section: its signature goes in front of its first line; space before it
                 // nested sections are one signature: the halves `a` and `b` of the versicle `3` are `3a` and `3b`
@@ -977,6 +983,7 @@ export class PdfExportService {
                     doc.setFont(fontFamily, 'normal');
                     lastParatextBaselineY = cursorY + (refLines.length - 1) * (pdfParatextFontSize - 1) * doc.getLineHeightFactor();
                     lastParatextPage = doc.getNumberOfPages();
+                    lastParatextBelow = PDF_PARATEXT_BELOW;
                     paratextPending = true;
                     cursorY += refNeed;
                   });
@@ -1090,7 +1097,7 @@ export class PdfExportService {
                 paratextPending = false;
                 // Like the printed edition: the first system follows its rubric closely.
                 if (afterParatext && lastParatextPage === doc.getNumberOfPages()) {
-                  cursorY = Math.min(cursorY, lastParatextBaselineY + PDF_PARATEXT_BELOW);
+                  cursorY = Math.min(cursorY, lastParatextBaselineY + lastParatextBelow);
                   lineStartY = cursorY;
                 }
                 if (cursorY + systemNeed(0) > maxContentY && cursorY > pdfMarginTop + 1) {
@@ -1357,7 +1364,15 @@ export class PdfExportService {
                   const folioW = folioText ? doc.getTextWidth(folioText) + 12 : 0;
               
                   const splitText = doc.splitTextToSize(txt, Math.max(60, pageWidth - pdfMarginRight - textX - folioW));
-                  const ownNeed = splitText.length * pdfParatextFontSize * 1.4 + pdfParatextSpacing;
+                  // Space by what the rubric is (print/paratext-spacing.ts): a heading gets more room below, a label of the next line
+                  // less below and more above, a note on the line before none above. Extra room above only after a line of notation
+                  // or another rubric (a section start has its own), and only what the rubric before has not left already.
+                  const sp = paratextSpacing(block.paratextType, block.retro, pdfParatextSpacing);
+                  const extraBefore = kindBefore === 'zeile' ? sp.before : kindBefore === 'paratext' ? Math.max(0, sp.before - Math.max(0, prevParatextAfter)) : 0;
+                  if (extraBefore > 0.01) defer(extraBefore, () => { cursorY += extraBefore; }, true);
+                  prevParatextAfter = sp.after;
+                  const below = Math.max(3, PDF_PARATEXT_BELOW + sp.after);
+                  const ownNeed = splitText.length * pdfParatextFontSize * 1.4 + Math.max(2, pdfParatextSpacing + sp.after);
                   // Queued: a rubric (or a run of rubrics) must not be left alone at the bottom of a page —
                   // the first system that follows is placed with it.
                   defer(ownNeed, () => {
@@ -1367,6 +1382,7 @@ export class PdfExportService {
                     if (folioText) doc.text(folioText, pageWidth - pdfMarginRight - doc.getTextWidth(folioText), cursorY);
                     lastParatextBaselineY = cursorY + (splitText.length - 1) * pdfParatextFontSize * doc.getLineHeightFactor();
                     lastParatextPage = doc.getNumberOfPages();
+                    lastParatextBelow = below;
                     paratextPending = true;
                     cursorY += ownNeed;
                   });

@@ -7,7 +7,7 @@ import { canonicalStatus } from '../types/formteil-status';
  */
 export type PrintBlock =
   | { kind: 'formteil'; depth: number; signature: string; status: string; references: string[] }
-  | { kind: 'paratext'; depth: number; text: string }
+  | { kind: 'paratext'; depth: number; text: string; paratextType: string; retro: boolean }
   | { kind: 'zeile'; depth: number; zeile: VM.ZeileContainer; status: string };
 
 /** Line parts that are printed (clef and box markers of the editor are not). */
@@ -33,7 +33,7 @@ export function documentBlocks(root: VM.RootContainer): PrintBlock[] {
         break;
       }
       case VM.ContainerKind.ParatextContainer:
-        out.push({ kind: 'paratext', depth, text: (c.text || '').trim() });
+        out.push({ kind: 'paratext', depth, text: (c.text || '').trim(), paratextType: c.paratextType, retro: !!c.retro });
         break;
       case VM.ContainerKind.ZeileContainer:
         out.push({ kind: 'zeile', depth, zeile: c, status: inherited });
