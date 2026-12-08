@@ -142,6 +142,19 @@ describe('SvgRecorder', () => {
     expect(svg).toContain('fill="none" stroke="currentColor" stroke-width=".72" stroke-linejoin="round"');
   });
 
+  it('a stroked outline drawn with a dash pattern (a dashed note head) keeps it, apart from solid outlines', () => {
+    const { doc, rec } = setup();
+    doc.setLineWidth(0.5);
+    doc.path([{ op: 'm', c: [10, 10] }, { op: 'l', c: [20, 10] }, { op: 'l', c: [20, 20] }, { op: 'h', c: [] }]); doc.stroke();
+    doc.setLineDashPattern([2, 1.5], 0);
+    doc.path([{ op: 'm', c: [40, 10] }, { op: 'l', c: [50, 10] }, { op: 'l', c: [50, 20] }, { op: 'h', c: [] }]); doc.stroke();
+    doc.setLineDashPattern([], 0);
+    doc.path([{ op: 'm', c: [70, 10] }, { op: 'l', c: [80, 10] }, { op: 'l', c: [80, 20] }, { op: 'h', c: [] }]); doc.stroke();
+    const svg = rec.toSvg();
+    expect(svg.match(/<path /g)?.length).toBe(2);
+    expect(svg.match(/stroke-dasharray="2 1\.5"/g)?.length).toBe(1);
+  });
+
   it('the notation colour, black and other dark colours are currentColor, lighter colours stay explicit', () => {
     const { doc, rec } = setup();
     doc.setDrawColor(140, 140, 140);

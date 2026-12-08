@@ -1,4 +1,4 @@
-import { apparatusComments, commentLemma, commentSignature, commentStartIndex, firstTreeText, isMarkOnlyComment, isMiSignComment, isPlaceholderComment, plainMarkup, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { apparatusComments, commentLemma, commentSignature, commentStartIndex, firstTreeText, isMarkOnlyComment, isMiSignComment, isPlaceholderComment, miSignNoteUuids, plainMarkup, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
 import { BaseNote, NoteType, Syllable, SyllableType } from './types/model';
 
 const syl = (text: string, noteId: string): Syllable => ({
@@ -222,9 +222,29 @@ describe('the mi sign', () => {
     expect(isMiSignComment({ text: '', tree: grid(leaf({ kind: 'Text', content: 'mi-Zeichen.' }), leaf({ kind: 'Text', content: 'mi-Zeichen.' })) })).toBeFalse();
   });
 
-  it('stays among the printable comments (the edition draws its bracket) but gets no apparatus entry', () => {
+  it('stays among the printable comments (the edition draws its note dashed) but gets no apparatus entry', () => {
     const root: any = { comments: [withText('mi-Zeichen (2. Note).'), { text: 'kommentar' }] };
     expect(printableComments(root).length).toBe(2);
     expect(apparatusComments(root).map((c) => c.text)).toEqual(['kommentar']);
+  });
+
+  describe('the notes it marks', () => {
+    const syllables = [{ uuid: 's1', notes: ['n1', 'n2'] }, { uuid: 's2', notes: ['n3'] }, { uuid: 's3', notes: ['n4', 'n5', 'n6'] }];
+    const miSign = (startUUID: string, endUUID: string, text = 'mi-Zeichen.'): any => ({ ...withText(text), startUUID, endUUID });
+
+    it('is the one note the comment starts and ends at', () => {
+      expect([...miSignNoteUuids([miSign('n2', 'n2')], syllables)]).toEqual(['n2']);
+    });
+    it('is every note from the start note to the end note, across syllables, in document order', () => {
+      expect([...miSignNoteUuids([miSign('n2', 'n4')], syllables)].sort()).toEqual(['n2', 'n3', 'n4']);
+      expect([...miSignNoteUuids([miSign('n4', 'n2')], syllables)].sort()).toEqual(['n2', 'n3', 'n4']);
+    });
+    it('is the first (start) or last (end) note of a syllable when the comment is on the whole syllable', () => {
+      expect([...miSignNoteUuids([miSign('s1', 's1')], syllables)].sort()).toEqual(['n1', 'n2']);
+      expect([...miSignNoteUuids([miSign('s2', 's3')], syllables)].sort()).toEqual(['n3', 'n4', 'n5', 'n6']);
+    });
+    it('leaves the notes of every other comment, and of comments that point nowhere, undashed', () => {
+      expect(miSignNoteUuids([miSign('n1', 'n1', 'kommentar'), miSign('gone', 'gone')], syllables).size).toBe(0);
+    });
   });
 });

@@ -19,6 +19,8 @@ export interface NotationFrame {
   rawTop: number;
   S: number;
   voiceStep: number;
+  /** Notes (by uuid) drawn as a dashed outline instead of a filled head: the mi signs of the edition. */
+  dashedNotes?: ReadonlySet<string>;
 }
 
 const glyphCache = new Map<string, PathOp[]>();
@@ -44,8 +46,8 @@ export function drawSyllableNotation(doc: jsPDF, g: SyllableGeometry, f: Notatio
       if (d instanceof DNote) {
         const k = d.ref.liquescent ? 8 / 12 : 1;
         const ops = transformOps(glyphOps(d.ref.noteType), (gx, gy) => [px(g.shiftUnits + d.x + (gx - 24) * k), py(d.y + gy * k)]);
-        doc.path(ops);
-        doc.fillEvenOdd();
+        if (f.dashedNotes?.has(d.ref.uuid)) drawDashedHead(doc, ops, S, color);
+        else { doc.path(ops); doc.fillEvenOdd(); }
         drawNoteFlags(doc, d, g.shiftUnits, px, py, S);
       } else if (d instanceof DTie) {
         const ops = transformOps(parseSvgPath(d.getPath()), (x, y) => [px(g.shiftUnits + x), py(y)]);
@@ -58,6 +60,32 @@ export function drawSyllableNotation(doc: jsPDF, g: SyllableGeometry, f: Notatio
       }
     }
   });
+}
+
+/** Dash, gap and line width of a dashed note head, in raw units of the notation (a head is about 11 wide). */
+export const DASHED_HEAD = { dash: 2.6, gap: 1.5, line: 2 };
+/** Width of the Normal head in raw units and the centre of its glyph: for drawing it as a sign in running text. */
+export const NORMAL_HEAD = { width: 10.8, cx: 29.9, cy: 30 };
+
+/**
+ * A note head (or special sign) as a dashed outline, without fill: the mi sign of the edition. The pattern is cut to the
+ * outline and restored afterwards, so that the staff lines and the brackets drawn later stay solid. `S` is the scale of
+ * the raw units; `color` is the current draw colour when omitted.
+ */
+function drawDashedHead(doc: jsPDF, ops: PathOp[], S: number, color?: RGB): void {
+  if (color) doc.setDrawColor(color[0], color[1], color[2]);
+  doc.setLineWidth(DASHED_HEAD.line * S);
+  doc.setLineJoin('round');
+  doc.setLineDashPattern([DASHED_HEAD.dash * S, DASHED_HEAD.gap * S], 0);
+  doc.path(ops);
+  doc.stroke();
+  doc.setLineDashPattern([], 0);
+}
+
+/** The dashed Normal note head centred at (`cx`, `cy`), `width` wide: the sign of the mi sign in the legend of the editorial signs. */
+export function drawDashedNoteHead(doc: jsPDF, cx: number, cy: number, width: number): void {
+  const k = width / NORMAL_HEAD.width;
+  drawDashedHead(doc, transformOps(glyphOps('Normal'), (gx, gy) => [cx + (gx - NORMAL_HEAD.cx) * k, cy + (gy - NORMAL_HEAD.cy) * k]), k);
 }
 
 const flagOpsCache = new Map<string, PathOp[]>();

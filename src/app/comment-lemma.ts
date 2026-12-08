@@ -194,8 +194,8 @@ const MI_SIGN_ONLY = new RegExp(`^(?:${NOTE_NUMBERS}\\s+Noten?\\s+)?mi-?\\s?Zeic
 
 /**
  * A comment that says nothing but "mi-Zeichen" (see `MI_SIGN_ONLY`), with a bracket and perhaps the numbers of the notes. It is an
- * element of its own, not a variant: the edition draws its bracket dashed, the legend of the signs explains it and the critical
- * apparatus has no entry for it. A category, an emendation flag or lines make it a comment again.
+ * element of its own, not a variant: the edition draws the marked note dashed (`miSignNoteUuids`), the legend of the signs
+ * explains it and the critical apparatus has no entry for it. A category, an emendation flag or lines make it a comment again.
  */
 export function isMiSignComment(c: Partial<Pick<Comment, 'commentType' | 'tree' | 'lines' | 'category' | 'emendation'>> & Pick<Comment, 'text'>): boolean {
   if (c.category || c.emendation) return false;
@@ -214,6 +214,29 @@ export function isMiSignComment(c: Partial<Pick<Comment, 'commentType' | 'tree' 
   }
   const said = texts.filter(Boolean);
   return said.length === 1 && MI_SIGN_ONLY.test(said[0]);
+}
+
+/**
+ * The notes (by uuid) that the mi signs of a document mark: from the note the comment starts at to the note it ends at, in the
+ * order of the document. A mi sign marks notes (or special signs such as a quilisma); the edition draws exactly these dashed.
+ * A comment that starts or ends at a whole syllable marks the first (start) or last (end) note of that syllable.
+ */
+export function miSignNoteUuids(comments: Array<Parameters<typeof isMiSignComment>[0] & Pick<Comment, 'startUUID' | 'endUUID'>>, syllables: ReadonlyArray<{ uuid: string; notes: readonly string[] }>): Set<string> {
+  const flat: string[] = [];
+  const at = new Map<string, { first: number; last: number }>();
+  for (const sy of syllables) {
+    if (sy.notes.length) at.set(sy.uuid, { first: flat.length, last: flat.length + sy.notes.length - 1 });
+    sy.notes.forEach((n) => { at.set(n, { first: flat.length, last: flat.length }); flat.push(n); });
+  }
+  const out = new Set<string>();
+  for (const c of comments) {
+    if (!isMiSignComment(c)) continue;
+    const from = at.get(c.startUUID)?.first ?? at.get(c.endUUID)?.last;
+    const to = at.get(c.endUUID)?.last ?? at.get(c.startUUID)?.first;
+    if (from === undefined || to === undefined) continue;
+    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) out.add(flat[i]);
+  }
+  return out;
 }
 
 /** The comments of a document that get an entry in the critical apparatus: printable ones, without the pure marks and the mi signs. */

@@ -33,7 +33,7 @@ type Style = { color: string; width: number };
 type Item =
   | ({ t: 'line'; page: number; x1: number; y1: number; x2: number; y2: number } & Style)
   | ({ t: 'rect'; page: number; x: number; y: number; w: number; h: number; fill: boolean; stroke: boolean } & Style)
-  | ({ t: 'path'; page: number; ops: PathOp[]; fill: boolean; stroke: boolean } & Style)
+  | ({ t: 'path'; page: number; ops: PathOp[]; fill: boolean; stroke: boolean; dash?: string } & Style)
   | { t: 'text'; page: number; x: number; y: number; text: string; size: number; font: string; style: string; color: string; anchor: string; charSpace: number; width: number };
 
 /** Records what is drawn on a jsPDF document. Use `wrap()` to get the document the export draws on. */
@@ -41,6 +41,8 @@ export class SvgRecorder {
   private items: Item[] = [];
   private pending: { page: number; ops: PathOp[] } | null = null;
   private real!: jsPDF;
+  /** The dash pattern in force (`setLineDashPattern`) as an SVG `stroke-dasharray`, '' for a solid line. */
+  private dash = '';
 
   /** Wraps `real`: every call goes to it unchanged, drawing calls are recorded as well. */
   wrap(real: jsPDF): jsPDF {
@@ -53,6 +55,7 @@ export class SvgRecorder {
       fillEvenOdd: () => this.paintPath(true, false),
       fill: () => this.paintPath(true, false),
       stroke: () => this.paintPath(false, true),
+      setLineDashPattern: (pattern) => { this.dash = Array.isArray(pattern) && pattern.length ? pattern.map((v: number) => Math.round(v * 1000) / 1000).join(' ') : ''; },
     };
     // The methods of jsPDF as they are when wrapping. The export measures a block by replacing the drawing methods with
     // no-ops for a moment (`dryRun` in pdf-export.service.ts); a call that reaches such a replacement draws nothing in
@@ -88,7 +91,7 @@ export class SvgRecorder {
     if (!this.pending) return;
     const { page, ops } = this.pending;
     this.pending = null;
-    this.items.push({ t: 'path', page, ops, fill, stroke, color: fill ? this.real.getFillColor() : this.real.getDrawColor(), width: this.real.getLineWidth() });
+    this.items.push({ t: 'path', page, ops, fill, stroke, dash: stroke && this.dash ? this.dash : undefined, color: fill ? this.real.getFillColor() : this.real.getDrawColor(), width: this.real.getLineWidth() });
   }
 
   private onText(text: string | string[], x: number, y: number, o?: { align?: string; charSpace?: number }): void {
@@ -262,10 +265,11 @@ function buildSvg(itemsIn: Item[], opts: SvgOptions): string {
 
   // straight lines: a run of equally spaced, equally long horizontal lines (a staff) is defined once per spacing and placed with
   // <use>; every other line goes into one path per (colour, width)
-  const lineGroups = new Map<string, { color: string | null; width: number; d: string }>();
-  const addTo = (map: Map<string, { color: string | null; width: number; d: string }>, color: string | null, width: number, extra: string, d: string) => {
-    const key = `${color}|${width}|${extra}`;
-    const g = map.get(key) ?? { color, width, d: '' };
+  type Group = { color: string | null; width: number; d: string; dash?: string };
+  const lineGroups = new Map<string, Group>();
+  const addTo = (map: Map<string, Group>, color: string | null, width: number, extra: string, d: string, dash?: string) => {
+    const key = `${color}|${width}|${extra}|${dash ?? ''}`;
+    const g = map.get(key) ?? { color, width, d: '', dash };
     g.d += d;
     map.set(key, g);
   };
@@ -304,7 +308,7 @@ function buildSvg(itemsIn: Item[], opts: SvgOptions): string {
   }
 
   // filled rectangles: one path per colour; stroked rectangles are lines of their own outline
-  const rectFills = new Map<string, { color: string | null; width: number; d: string }>();
+  const rectFills = new Map<string, Group>();
   for (const it of items) {
     if (it.t !== 'rect') continue;
     if (it.fill && !it.stroke) addTo(rectFills, themed(it.color, notation), 0, '', `M${join([X(it.x), Y(it.y)], 1)}h${fmt(it.w)}v${fmt(it.h)}h${fmt(-it.w)}z`);
@@ -314,15 +318,15 @@ function buildSvg(itemsIn: Item[], opts: SvgOptions): string {
 
   // outlines
   const filled: { shape: string; x: number; y: number; color: string | null }[] = [];
-  const stroked = new Map<string, { color: string | null; width: number; d: string }>();
+  const stroked = new Map<string, Group>();
   for (const it of items) {
     if (it.t !== 'path' || it.ops.length === 0 || it.ops[0].op !== 'm') continue;
     const [px, py] = it.ops[0].c;
     if (it.fill) filled.push({ shape: shapeRest(it.ops), x: X(px), y: Y(py), color: themed(it.color, notation) });
-    if (it.stroke) addTo(stroked, themed(it.color, notation), it.width, '', `M${join([X(px), Y(py)], 1)}${shapeRest(it.ops)}`);
+    if (it.stroke) addTo(stroked, themed(it.color, notation), it.width, '', `M${join([X(px), Y(py)], 1)}${shapeRest(it.ops)}`, it.dash);
   }
   for (const g of stroked.values()) {
-    body.push(`<path d="${g.d}" fill="none" stroke="${g.color ?? 'currentColor'}" stroke-width="${fmt(g.width)}" stroke-linejoin="round"/>`);
+    body.push(`<path d="${g.d}" fill="none" stroke="${g.color ?? 'currentColor'}" stroke-width="${fmt(g.width)}"${g.dash ? ` stroke-dasharray="${g.dash}"` : ''} stroke-linejoin="round"/>`);
   }
   const uses = new Map<string, number>();
   for (const f of filled) uses.set(f.shape, (uses.get(f.shape) ?? 0) + 1);

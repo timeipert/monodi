@@ -8,7 +8,7 @@ import { PRINT_PDF_DEFAULTS, pdfPageFormat } from './pdf-defaults';
 import { layoutPdfLine } from './pdf-layout';
 import { sanitizeNotationColor } from './notation-color';
 import { ClefDisplayMode, sanitizeClefDisplayMode, shouldShowClef } from './clef-policy';
-import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, apparatusComments, isMiSignComment, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
+import { commentSignature, joinSignatures, commentLemma, commentStartIndex, commentType, apparatusComments, isMiSignComment, miSignNoteUuids, printableComments, treeRepeatsLemma, treeStartsWithBracket, treeStartsWithTextedNotes } from './comment-lemma';
 import { paratextSpacing } from './print/paratext-spacing';
 import { resolvePrintOptions } from './print/print-options';
 import { layoutSignature } from './print/signature';
@@ -29,6 +29,7 @@ import { FontStyle, TextKit, breakLines, drawLines, linesWidth, linkReferences }
 import { MdBlock, MdInline, parseMarkdown, safeHref } from './print/markdown';
 import { withCaretSuperscript } from './print/caret-superscript';
 import { withDrawnGlyphs } from './print/drawn-glyphs';
+import { withLigatures } from './print/ligatures';
 import { MarginAnchor, extractMarginAnchors, hasMarginAnchors } from './print/margin-labels';
 import { MdLine, SUP_RISE, SUP_SIZE, layoutInlines, lineWidth } from './print/markdown-layout';
 import { hyphenateWord, loadHyphenation } from './print/hyphenate';
@@ -381,8 +382,9 @@ export class PdfExportService {
   private async newDocument(opts: Pick<PdfExportOptions, 'settings' | 'pageFormat' | 'pageSizePt' | 'wrapDocument'>): Promise<{ doc: jsPDF; s: any; fontFamily: string }> {
     const s: any = { ...(opts.settings || {}), ...(opts.pageFormat ? { pdfFormat: opts.pageFormat, pdfOrientation: 'portrait' } : {}) };
     const real = new jsPDF({ unit: 'pt', format: opts.pageSizePt ?? pdfPageFormat(s.pdfFormat), orientation: (s.pdfOrientation || 'portrait'), compress: true });
-    // `59^CM`: CM raised; ⟨ ⟩ ⌞ ⌟, which the text fonts lack, drawn as strokes
-    const doc = withCaretSuperscript(withDrawnGlyphs(opts.wrapDocument ? opts.wrapDocument(real) : real));
+    // ff fi fl ffi ffl as ligatures (the "setter"); not for the figures (SVG), whose fonts are those of the viewer
+    // `59^CM`: CM raised; ⟨ ⟩ ⌞ ⌟ ◌, which the text fonts lack, drawn as strokes
+    const doc = withCaretSuperscript(withDrawnGlyphs(opts.wrapDocument ? opts.wrapDocument(real) : withLigatures(real)));
     const fontSetting: string = s.pdfFontFamily || PRINT_PDF_DEFAULTS.pdfFontFamily;
     const fontFamily = embeddedFamily(fontSetting) || fontSetting;
     if (embeddedFamily(fontFamily)) await registerEmbeddedFont(doc, fontFamily);
@@ -944,19 +946,7 @@ export class PdfExportService {
             let bracketLevelsUsed = 0;
             /** Extra room under the system for the lower levels; call once the system's brackets are drawn. */
             const closeBracketLevels = (): number => { const extra = bracketLevelsUsed * BRACKET_LEVEL_STEP; drawnBrackets = []; bracketLevelsUsed = 0; return extra; };
-            /** A line made of dashes (the bracket of a mi sign): `on` long, `off` apart. */
-            const dashedLine = (x1: number, y1: number, x2: number, y2: number, on = 1.3, off = 1): void => {
-               const len = Math.hypot(x2 - x1, y2 - y1);
-               if (len <= on) { doc.line(x1, y1, x2, y2); return; }
-               // whole dashes only, the last one ending exactly at the end so that both corners look alike
-               const n = Math.max(1, Math.round((len + off) / (on + off)));
-               const dash = (len - (n - 1) * off) / n;
-               for (let k = 0; k < n; k++) {
-                 const a = k * (dash + off) / len, b = (k * (dash + off) + dash) / len;
-                 doc.line(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a, x1 + (x2 - x1) * b, y1 + (y2 - y1) * b);
-               }
-            };
-            const drawActiveBracket = (startX: number, endX: number, bY0: number, dashed: boolean, idx: number) => {
+            const drawActiveBracket = (startX: number, endX: number, bY0: number, idx: number) => {
                let level = 0;
                while (drawnBrackets.some((d) => d.level === level && startX < d.to + 1 && endX > d.from - 1)) level++;
                drawnBrackets.push({ from: startX, to: endX, level });
@@ -967,13 +957,6 @@ export class PdfExportService {
                doc.setDrawColor(PDF_CORNER_GREY, PDF_CORNER_GREY, PDF_CORNER_GREY);
                // the bracket and the lyric above it lead to the entry of the comment in the apparatus
                linkArea(startX, bY - PDF_CORNER_LEG - 9, endX - startX, PDF_CORNER_LEG + 10.5, `ap:${ji}:${idx}`);
-               if (dashed) {
-                 // a mi sign is a whole bracket made of dashes (a comment has only the corners): it reads as another element at first sight
-                 dashedLine(startX, bY - PDF_CORNER_LEG, startX, bY, 1, 0.8);
-                 dashedLine(startX, bY, endX, bY, 1.4, 0.9);
-                 dashedLine(endX, bY - PDF_CORNER_LEG, endX, bY, 1, 0.8);
-                 return;
-               }
                doc.line(startX, bY - PDF_CORNER_LEG, startX, bY);
                doc.line(startX, bY, startX + foot, bY);
                doc.line(endX, bY - PDF_CORNER_LEG, endX, bY);
@@ -987,11 +970,15 @@ export class PdfExportService {
             const firstSyllableUuid = (docSyllables.find((sy) => sy.syllableType !== VM.SyllableType.WithoutNotes) ?? docSyllables[0])?.uuid ?? null;
         
             // Track active comments for drawing brackets
-            const activeBrackets: { [key: string]: { startX: number, startLineY: number, dashed: boolean, idx: number, endUUID: string } } = {};
+            const activeBrackets: { [key: string]: { startX: number, startLineY: number, idx: number, endUUID: string } } = {};
             const documentComments = printableComments(job.cont);
             // two comments on the same notes (a variant and a mi sign) are two brackets, so the key names the comment
             const bracketKey = (c: any): string => `${c.startUUID}_${c.endUUID}_${documentComments.indexOf(c)}`;
             const commentAnchors = new Set<string>(documentComments.flatMap((c: any) => [c.startUUID, c.endUUID]));
+            // A mi sign marks one note (or special sign), not the syllable: that note is drawn as a dashed outline and the
+            // comment gets no bracket (a bracket under the lyric would mark the whole syllable; the apparatus has no entry for it).
+            const miSignComments = new Set<any>(documentComments.filter((c: any) => isMiSignComment(c)));
+            const miSignNotes = miSignNoteUuids(documentComments, VM.getSyllables(job.cont).map((sy) => ({ uuid: sy.uuid, notes: VM.allNotes(sy.notes).map((n) => n.uuid) })));
         
             // Build a map of Syllable/LinePart UUID to all its nested commentable UUIDs (including notes)
             const uuidMap: { [key: string]: string[] } = {};
@@ -1300,13 +1287,13 @@ export class PdfExportService {
 
                   // 1. Check if any comments start here
                   if (partUuids.length > 0) {
-                      const startingComments = documentComments.filter((c: any) => partUuids.includes(c.startUUID));
+                      const startingComments = documentComments.filter((c: any) => partUuids.includes(c.startUUID) && !miSignComments.has(c));
                       if (startingComments.length > 0) {
                           lineHasBrackets = true;
                           for (let ci = 0; ci < startingComments.length; ci++) {
                               const c = startingComments[ci];
                               const idx = documentComments.indexOf(c);
-                              activeBrackets[bracketKey(c)] = { startX: pl.x + m.lyricShift - 1, startLineY: lineStartY, dashed: isMiSignComment(c), idx, endUUID: c.endUUID };
+                              activeBrackets[bracketKey(c)] = { startX: pl.x + m.lyricShift - 1, startLineY: lineStartY, idx, endUUID: c.endUUID };
                               linkPlace(`ed:${ji}:${idx}`, lineStartY - 8);
                           }
                       }
@@ -1317,7 +1304,7 @@ export class PdfExportService {
                      const bracketY = lineStartY + lineMaxHeight + bracketDrop(lineHasLyrics);
                      for (const key in activeBrackets) {
                          const b = activeBrackets[key];
-                         drawActiveBracket(b.startX, lastContentEndX, bracketY, b.dashed, b.idx);
+                         drawActiveBracket(b.startX, lastContentEndX, bracketY, b.idx);
                      }
                      const lowerLevels = closeBracketLevels();
                  
@@ -1358,7 +1345,7 @@ export class PdfExportService {
                   if (m.geom) {
                     const g = m.geom;
                     timedSync('draw', () => {
-                      drawSyllableNotation(doc, g, { cellX: cursorX, rawTopY: cursorY - trim, rawTop: sysRawTops[pl.system], S: SCALE, voiceStep: m.voiceStep }, notationColor);
+                      drawSyllableNotation(doc, g, { cellX: cursorX, rawTopY: cursorY - trim, rawTop: sysRawTops[pl.system], S: SCALE, voiceStep: m.voiceStep, dashedNotes: miSignNotes }, notationColor);
                       if (g.showClef && g.isNormal) drawGClef(doc, cursorX, cursorY - trim + (40 - sysRawTops[pl.system]) * SCALE, SCALE, notationColor);
                     });
                   }
@@ -1370,7 +1357,7 @@ export class PdfExportService {
               
                   // 2. Check if any comments end here
                   if (partUuids.length > 0) {
-                      const endingComments = documentComments.filter((c: any) => partUuids.includes(c.endUUID));
+                      const endingComments = documentComments.filter((c: any) => partUuids.includes(c.endUUID) && !miSignComments.has(c));
                       if (endingComments.length > 0) {
                           lineHasBrackets = true;
                           for (let ci = 0; ci < endingComments.length; ci++) {
@@ -1379,7 +1366,7 @@ export class PdfExportService {
                               if (activeBrackets[key]) {
                                   const b = activeBrackets[key];
                                   const bracketY = lineStartY + lineMaxHeight + bracketDrop(lineHasLyrics);
-                                  drawActiveBracket(b.startX, pl.x + m.lyricShift + (m.lyricWidth > 0 ? m.lyricWidth : Math.max(4, m.svgWidth - m.lyricShift - 4)) + 1, bracketY, b.dashed, b.idx);
+                                  drawActiveBracket(b.startX, pl.x + m.lyricShift + (m.lyricWidth > 0 ? m.lyricWidth : Math.max(4, m.svgWidth - m.lyricShift - 4)) + 1, bracketY, b.idx);
                                   delete activeBrackets[key];
                               }
                           }
@@ -1398,7 +1385,7 @@ export class PdfExportService {
                   bl.kind === 'zeile' && (bl.zeile.children || []).some((lp: any) => VM.getCommentableUUIDsOfLinePart(lp).includes(uuid)));
                 for (const key in activeBrackets) {
                     const b = activeBrackets[key];
-                    drawActiveBracket(b.startX, lastContentEndX, bracketY, b.dashed, b.idx);
+                    drawActiveBracket(b.startX, lastContentEndX, bracketY, b.idx);
                     if (!endsLater(b.endUUID)) delete activeBrackets[key];
                 }
                 const lowerLevels = closeBracketLevels();

@@ -1,18 +1,21 @@
+import { drawDashedNoteHead } from './notation-draw';
+
 /**
  * Marks of the editions that the text fonts of Monodi-Zero lack, drawn as strokes: the angle brackets ⟨ ⟩ (editorial
- * addition, ⟨...⟩ editorial omission) and the corner marks ⌞ ⌟ (the extent of a lemma in the edition), in the shape of
+ * addition, ⟨...⟩ editorial omission), the corner marks ⌞ ⌟ (the extent of a lemma in the edition) and ◌ (a note head
+ * drawn dashed, as the edition shows a mi sign; written as U+25CC DOTTED CIRCLE in the legend), in the shape of
  * the printed volumes of the Corpus Monodicum. The patch wraps `text` and `getTextWidth` of one jsPDF document, so the
  * marks print wherever text is drawn; it must be applied before `withCaretSuperscript`.
  */
-const MARKS = /[⟨⟩⌞⌟]/;
-const WIDTH: Record<string, number> = { '⟨': 0.3, '⟩': 0.3, '⌞': 0.32, '⌟': 0.32 };   // in sizes of the font
+const MARKS = /[⟨⟩⌞⌟◌]/;
+const WIDTH: Record<string, number> = { '⟨': 0.3, '⟩': 0.3, '⌞': 0.32, '⌟': 0.32, '◌': 0.6 };   // in sizes of the font
 
 export function withDrawnGlyphs<T>(doc: T): T {
   const d = doc as any;
   if (d.__drawnGlyphs) return doc;
   const text = d.text.bind(d);
   const width = d.getTextWidth.bind(d);
-  const split = (t: string): string[] => t.split(/([⟨⟩⌞⌟])/).filter((x) => x !== '');
+  const split = (t: string): string[] => t.split(/([⟨⟩⌞⌟◌])/).filter((x) => x !== '');
   const partWidth = (p: string): number => (WIDTH[p] !== undefined ? WIDTH[p] * d.getFontSize() : width(p));
   d.getTextWidth = (t: string): number => (typeof t === 'string' && MARKS.test(t) ? split(t).reduce((a, p) => a + partWidth(p), 0) : width(t));
   const mark = (m: string, x: number, y: number): void => {
@@ -22,7 +25,9 @@ export function withDrawnGlyphs<T>(doc: T): T {
     const dc = d.getDrawColor();
     d.setLineWidth(f * 0.045);
     d.setDrawColor(d.getTextColor());
-    if (m === '⟨' || m === '⟩') {
+    if (m === '◌') {
+      drawDashedNoteHead(d, x + gw / 2, y - f * 0.28, f * 0.4);
+    } else if (m === '⟨' || m === '⟩') {
       const [outer, inner] = m === '⟨' ? [x + gw * 0.8, x + gw * 0.25] : [x + gw * 0.2, x + gw * 0.75];
       d.line(outer, y - f * 0.72, inner, y - f * 0.24);
       d.line(inner, y - f * 0.24, outer, y + f * 0.24);

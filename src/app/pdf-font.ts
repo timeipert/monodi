@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { registerLigatureGlyphs } from './print/ligatures';
 
 /**
  * Embed bundled Noto fonts (SIL OFL) into a jsPDF document so PDF export can
@@ -94,4 +95,6 @@ export async function registerEmbeddedFont(doc: jsPDF, family: string | undefine
     if (!added.has(file)) { doc.addFileToVFS(file, base64Cache[file]); added.add(file); }
     doc.addFont(file, fam, style);
   }
+  // the f ligatures of Crimson Text become reachable as U+FB00…U+FB04 (see print/ligatures.ts)
+  if (fam === 'CrimsonText') registerLigatureGlyphs(doc);
 }

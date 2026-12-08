@@ -43,7 +43,7 @@ export function withCaretSuperscript<T extends { text: any; getTextWidth: any; g
   };
   d.text = (t: any, x: number, y: number, options?: any, transform?: any) => {
     // several lines in one call (rubrics): each line on its own, so that a caret or a drawn mark in it is handled
-    if (Array.isArray(t) && !transform && t.some((l) => typeof l === 'string' && /[\^⟨⟩⌞⌟]/.test(l))) {
+    if (Array.isArray(t) && !transform && t.some((l) => typeof l === 'string' && /[\^⟨⟩⌞⌟◌]/.test(l))) {
       const lh = d.getFontSize() * d.getLineHeightFactor();
       t.forEach((line: string, i: number) => d.text(line, x, y + i * lh, options));
       return doc;
