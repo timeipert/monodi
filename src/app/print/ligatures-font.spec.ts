@@ -24,6 +24,18 @@ describe('ligatures with the bundled Crimson Text', () => {
     });
   }
 
+  for (const style of ['normal', 'bold', 'italic']) {
+    it(`sets Th and the listed fj as ligature glyphs, and leaves fb of a compound alone, in the ${style} cut`, () => {
+      doc.setFont('CrimsonText', style);
+      doc.setFontSize(10);
+      expect(doc.getTextWidth('Thomas')).withContext(`Th ${style}`).not.toBe(doc.getTextWidth('T\u200Chomas'));
+      expect(doc.getTextWidth('fjord')).withContext(`fj ${style}`).not.toBe(doc.getTextWidth('f\u200Cjord'));
+      expect(doc.getTextWidth('Aufbau')).withContext(`Auf|bau ${style}`).toBe(doc.getTextWidth('Auf\u200Cbau'));
+      const font = (doc as any).internal.getFont();
+      for (let cp = 0xf105; cp <= 0xf10d; cp++) expect(font.metadata.characterToGlyph(cp)).withContext(`U+${cp.toString(16)} ${style}`).toBeGreaterThan(0);
+    });
+  }
+
   it('draws a text with ligatures without breaking the rest of the line', () => {
     doc.setFont('CrimsonText', 'normal');
     doc.text('Differenzierung offenbar', 10, 20);

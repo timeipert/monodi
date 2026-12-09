@@ -806,6 +806,9 @@ export interface ProjectSettings {
   /** The notation documentation (manuscript headings and Markdown) across the whole type area, margin to margin, as in the
    *  printed volumes; default: at the text edge of the edition, like the source descriptions. */
   pdfNotationWide?: boolean;
+  /** Words in which fb, fh, fj or fk are set as ligatures of the font (lower case; the letters belong to one morpheme, not to the seam of a compound).
+   *  The built-in list holds "fjord"; "Th" at the start of a word is always set. See src/app/print/ligatures.ts. Default: only the built-in words. */
+  pdfLigatureWords?: string[];
   /** A source field with the pattern codes of the manuscript, one per line: with the print option "Neume tree" their tree
    *  follows a notation documentation written as Markdown (pdfNotationMarkdownField). */
   pdfNotationPatternsField?: string;
@@ -827,6 +830,41 @@ export interface ProjectSettings {
    *  parts behind the edition (sources, notations, apparatus) get their titles the same way, and a page with the
    *  pdfReportTitle, if set, opens the critical report. */
   pdfTextPartTitle?: 'page' | 'top';
+  /** Facing pages (needs `pdfMirrorMargins`): the main parts of a volume start on a right-hand (odd) page: each text part of the
+   *  front matter, the part page of the edition, the page of the critical report and the text parts behind it (registers). A
+   *  left-hand page that would stay empty before them is kept blank (no running head, no page number, but it counts). The front
+   *  pages (covers, title pages, contents) come to an even number. A text part can opt out with `recto: false` (`PdfTextPart`).
+   *  Default off. Explanation: documentation/FACING-PAGES.md. */
+  pdfRectoStarts?: boolean;
+  /** A short text in the foot margin of every page after the front pages, for drafts (for example "Entwurf · Stand 2026-12-09 · Export a1b2c3d").
+   *  Small and grey. Default: none. Explanation: documentation/PRINT-EXTRAS.md. */
+  pdfDraftStamp?: string;
+  /** A QR code on the heading line of every document of the edition, flush with the right edge of the text block, as small and light as it can be and still be read: `url` is the
+   *  address it holds, a template with the placeholders `{uuid}` (the document's id in the workspace), `{id}` (the document ID) and `{field:<name>}`
+   *  (the value of the custom field `<name>` of the document, for example `https://w3id.org/cm/{field:short_code}`), each value escaped for a URL; a document
+   *  without the `{uuid}` or the field gets no code and is counted in the report (`qrSkipped`); `sizeMm` the side (default 8);
+   *  `grey` the grey level 0-255 (default 100). Level-L code, drawn as vector rectangles. Default: none. Explanation: documentation/PRINT-EXTRAS.md. */
+  pdfDocumentQr?: { url: string; sizeMm?: number; grey?: number };
+  /** A QR code at the heading of each chapter (manuscript) of the edition, flush with the right edge of the text block, level with the first line of the heading: `url` is a
+   *  template as for `pdfDocumentQr`, filled in from the documents of the chapter (the first document that has what it needs gives the address, for example
+   *  `https://w3id.org/cm/s/{field:source_slug}` with the custom field `source_slug` on every document of the manuscript). `sizeMm` and `grey` default to those of
+   *  `pdfDocumentQr`, so that both kinds of code look alike (else 8 mm and 100). A chapter without a value gets no code and is counted in the report (`chapterQrSkipped`);
+   *  a chapter that is a play (`pdfUnitsInChapter`) gets none. Default: none. Explanation: documentation/PRINT-EXTRAS.md. */
+  pdfChapterQr?: { url: string; sizeMm?: number; grey?: number };
+  /** Properties of the PDF file: title (default the title of the first document), author, subject, keywords, creator and language (BCP 47,
+   *  `de-DE`). Default: none. */
+  pdfMetadata?: { title?: string; author?: string; subject?: string; keywords?: string; creator?: string; language?: string };
+  /** Print: a unit (a play, `relationFields.unitId`) is a part of its manuscript's chapter, not a chapter of its own. The chapter is the
+   *  manuscript; each unit in it starts with its title and the data listed in `pdfUnitFields`, and its documents are numbered from 1.
+   *  Default off (a unit is a chapter of its own). Explanation: documentation/UNITS-IN-CHAPTERS.md. */
+  pdfUnitsInChapter?: boolean;
+  /** With `pdfUnitsInChapter`: the document field that holds the title of a unit (the first value any document of the unit has);
+   *  without it, or where it is empty, the unit's id. */
+  pdfUnitTitleField?: string;
+  /** With `pdfUnitsInChapter`: the data printed under the title of a unit, one line each: a field of the documents (the first value any
+   *  document of the unit has) and its label; without a label the value stands alone. Empty values leave the line out. The first
+   *  datum the unit has also stands grey behind its title in the contents. */
+  pdfUnitFields?: { key: string; label?: string }[];
   /** Import: comments on placeholder notes (old convention) move onto the syllables. Default on. */
   importPlaceholderComments?: boolean;
   /** Import: a syllable that holds nothing but placeholder notes loses them, comment or not. Default on. */

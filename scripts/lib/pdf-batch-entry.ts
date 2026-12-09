@@ -83,6 +83,15 @@ export function useAssetsFrom(assetsRoot: string): void {
  *  - `coverPages`: further pages behind the cover, each a template like `cover` (series page, title page, imprint).
  *  - `textParts`: parts of running text from Markdown, `{ front: [{ title, markdown }], report: [...], back: [...] }` (notes on
  *    the volume, introduction before the edition; literature sigla at the start of the critical report; indexes at the end).
+ *    A back or report part may contain `{{page:<document>}}`: the page on which that document starts (`id` or `dokumenten_id`;
+ *    a link with `internalLinks`), so that a register can be written outside the print; unresolved tokens are listed in the
+ *    report (`pageReferences`), see `src/app/print/page-references.ts`. A part with `columns` 1, 2 or 3 is a register: its
+ *    introduction (the paragraphs before the first heading, list or table) stays across the page, the rest runs in that many
+ *    columns in smaller type, list entries ragged and hanging, a table stays inside its column; `columns: 1` is one column across the page
+ *    (a concordance with many table columns). A part without `columns` is set like a source description: two columns, wide tables across the page.
+ *    A job may hold `front` parts and no documents (the ZIP may then be empty): the PDF consists of those parts, for example a
+ *    register across several volumes (set `titlePage` and `contents` to false, `settings.pdfPartStyle` to 'compact'). Landscape
+ *    paper: `settings.pdfOrientation` (not together with `options.pageFormat`, which makes the paper portrait).
  *  - `order`: document ids (`id` of meta.json) in print order. Documents not listed follow, sorted by source and dokumenten_id.
  */
 export interface VolumeJob {
@@ -109,6 +118,23 @@ export interface VolumeResult {
   systems?: number;
   /** Notes left out of the print (`settings.hideLeapLiquescents`), for checking. */
   hiddenNotes?: (HiddenLeapNote & { documentId: string; source: string; place?: 'edition' | 'comment' })[];
+  /** Page references of the text parts (`{{page:<document>}}`, src/app/print/page-references.ts): how many got a page, and the documents that were not found. */
+  pageReferences?: { resolved: number; missing: string[] };
+  /** The printed page on which each document of the volume starts (`dokumenten_id`, page): a register across several volumes is written from these lists. */
+  documentPages?: { id: string; page: number }[];
+  /** QR codes drawn (setting `pdfDocumentQr`). */
+  qrCodes?: number;
+  /** Documents that got no QR code because they lack a value the address template names (`{uuid}`, `{field:<name>}`). */
+  qrSkipped?: number;
+  /** The documents counted in `qrSkipped`, by document ID. */
+  qrSkippedDocuments?: string[];
+  /** Chapter headings that got a QR code (setting `pdfChapterQr`). */
+  chapterQrCodes?: number;
+  /** Chapters without a code because no document gave the template a value, and which. */
+  chapterQrSkipped?: number;
+  chapterQrSkippedChapters?: string[];
+  /** How well the justified text came out, see `PdfExportStats.justification`. */
+  justification?: { lines: number; loose: number; ragged: number; shrunk: number; hyphenated: number; meanSquare: number };
   error?: string;
 }
 
@@ -162,18 +188,20 @@ export async function renderVolume(docs: VolumeDoc[], job: VolumeJob = {}): Prom
       }
       return { document: monodiDocument(d.document), cont, source, sigle: source.quellensigle || '' };
     });
-    if (!jobs.length) return { error: 'no document to print' };
+    // a job without documents is allowed when it holds `front` text parts: a register that spans several volumes is a PDF of its own
+    const textParts = job.textParts ?? job.options?.textParts;
+    if (!jobs.length && !textParts?.front?.length) return { error: 'no document to print' };
     const exporter = new PdfExportService(outsideAngular);
     const options: PdfExportOptions = {
       ...(MULTI_DEFAULTS as PdfExportOptions), ...(job.options ?? {}),
       settings: (job.settings ?? null) as any, title: job.title ?? '', cover: coverOf(job), output: 'blob',
       coverPages: (job.coverPages ?? []).map((c) => ({ template: templateOf(c), group: job.coverGroup })),
-      textParts: job.textParts ?? job.options?.textParts,
+      textParts,
     };
     if (!options.titlePage) options.contents = false;
     const stats = await exporter.exportDocuments(jobs, options);
     const pdf = new Uint8Array(await stats.blob!.arrayBuffer());
-    return { pdf, pages: stats.pages, documents: jobs.length, frontPages: stats.frontPages, outline: stats.outline, notationProblems: stats.notationProblems, systems: stats.systems, hiddenNotes };
+    return { pdf, pages: stats.pages, documents: jobs.length, frontPages: stats.frontPages, outline: stats.outline, notationProblems: stats.notationProblems, systems: stats.systems, hiddenNotes, pageReferences: stats.pageReferences, documentPages: stats.documents, justification: stats.justification, qrCodes: stats.qrCodes, qrSkipped: stats.qrSkipped, qrSkippedDocuments: stats.qrSkippedDocuments, chapterQrCodes: stats.chapterQrCodes, chapterQrSkipped: stats.chapterQrSkipped, chapterQrSkippedChapters: stats.chapterQrSkippedChapters };
   } catch (e: any) {
     return { error: String(e?.stack ?? e) };
   }

@@ -12,16 +12,19 @@ import { commentSignature, joinSignatures, commentLemma, commentStartIndex, comm
 import { paratextSpacing } from './print/paratext-spacing';
 import { resolvePrintOptions } from './print/print-options';
 import { layoutSignature } from './print/signature';
+import { chapterQrAddress, qrAddress, qrRuns } from './print/qr-code';
 import { shiftVersoPages } from './print/facing-pages';
 import { LeadItem, PageBox, atPageTop, needsBreak, systemsToKeep } from './print/keep';
 import { UNIT_CHAPTER, SeeNote, arrangeChapter, chapterKeyFn } from './print/arrange';
 import { chapterize } from './print/chapters';
+import { relationFields } from './relations/relations';
 import { formatFolioLabel, sanitizeFolioPrefixMode, usesFolioPrefix } from './folio-label';
 import { genreOf, headlineText as buildHeadline, inlineMetadataItems, metadataFieldValue } from './document-metadata';
 import { getCategoryDetails } from './comment/comment-categories';
 import { documentBlocks, printedParts } from './print/document-blocks';
 import { HeadingPart, headingParts } from './print/doc-heading';
-import { CapsMode, TextStyle, capsModeFor, smallCapsRuns, styledLyric } from './print/text-style';
+import { CapsMode, TextStyle, capsModeFor, isAllCaps, smallCapsRuns, styledLyric } from './print/text-style';
+import { typo } from './print/typography';
 import { SyllableGeometry, isEmptySyllable, syllableGeometry } from './print/notation-geometry';
 import { drawGClef, drawStaff, drawSyllableNotation, RGB } from './print/notation-draw';
 import { Box, TreeKit, layoutCommentTree } from './print/comment-tree-layout';
@@ -29,9 +32,10 @@ import { FontStyle, TextKit, breakLines, drawLines, linesWidth, linkReferences }
 import { MdBlock, MdInline, parseMarkdown, safeHref } from './print/markdown';
 import { withCaretSuperscript } from './print/caret-superscript';
 import { withDrawnGlyphs } from './print/drawn-glyphs';
-import { withLigatures } from './print/ligatures';
+import { ligatureWordSet, withLigatures } from './print/ligatures';
+import { START_LINK, documentStarts, expandPageReferences } from './print/page-references';
 import { MarginAnchor, extractMarginAnchors, hasMarginAnchors } from './print/margin-labels';
-import { MdLine, SUP_RISE, SUP_SIZE, layoutInlines, lineWidth } from './print/markdown-layout';
+import { GLYPH_EXPANSION, MdLine, SPACE_SHRINK, SPACE_STRETCH, SUP_RISE, SUP_SIZE, layoutInlines, lineWidth } from './print/markdown-layout';
 import { hyphenateWord, loadHyphenation } from './print/hyphenate';
 import { printLabels } from './print/labels';
 import { LoadedImage, loadImage } from './print/image-loader';
@@ -60,6 +64,8 @@ const PDF_PARATEXT_BELOW = 5;
 const PDF_MIN_HEADROOM_UNITS = 10;
 /** Small-capital size relative to the text size. */
 const SMALL_CAPS = 0.8;
+/** Letter-spacing of a rubric set in capitals, in sizes (em): about 6 %, what a typesetter gives capitals. */
+const RUBRIC_CAPS_TRACKING = 0.06;
 /** Comment corner marks: grey, thin, small. */
 const PDF_CORNER_GREY = 140;
 /** Light grey of keys / labels in front matter and tables. */
@@ -188,6 +194,17 @@ export interface PdfExportOptions {
 export interface PdfTextPart {
   title: string;
   markdown: string;
+  /**
+   * A register (index) set in 2 or 3 columns: the paragraphs at its head stay across the page, everything from the first other
+   * block (heading, list, table) runs in that many columns in smaller type; list entries are ragged with hanging lines.
+   * 1: the same type, but one column across the whole page, for tables of many columns (a concordance of manuscripts).
+   */
+  columns?: 1 | 2 | 3;
+  /**
+   * With the setting `pdfRectoStarts`: false lets this part follow the one before it on the next page, even when that is a
+   * left-hand page (default: every text part starts on a right-hand page).
+   */
+  recto?: boolean;
 }
 
 /** The parts behind the edition and their order (setting `pdfPartOrder`); the default is the order of the dialog's options. */
@@ -227,6 +244,30 @@ export interface PdfExportStats {
   frontPages?: number;
   /** With `internalLinks`: how many links inside the PDF were made (cross-references, contents rows, page references). */
   links?: number;
+  /** With `pdfDocumentQr`: how many QR codes were drawn (one per document of the edition that has what the address template needs). */
+  qrCodes?: number;
+  /** With `pdfDocumentQr`: how many documents of the edition got no code because they lack a value the address template names (`{uuid}`, `{field:<name>}`). */
+  qrSkipped?: number;
+  /** The documents counted in `qrSkipped`, by document ID (the id in the workspace if the document has none), in print order. */
+  qrSkippedDocuments?: string[];
+  /** With `pdfChapterQr`: how many chapter headings got a code (one per chapter whose documents give the address template a value). */
+  chapterQrCodes?: number;
+  /** With `pdfChapterQr`: how many chapters got no code because none of their documents has a value the address template names. */
+  chapterQrSkipped?: number;
+  /** The chapters counted in `chapterQrSkipped`, by the siglum of their first manuscript (the chapter title if it has none), in print order. */
+  chapterQrSkippedChapters?: string[];
+  /** Page references `{{page:<document>}}` of the text parts: how many got a page, and the documents that could not be found (see print/page-references.ts). */
+  pageReferences?: { resolved: number; missing: string[] };
+  /**
+   * How well the justified text came out (running text in columns). `lines`: the justified lines (not the last of a paragraph).
+   * Each line has a stretch ratio r: the room it had to take up (or give back), as a multiple of what its spaces and letters
+   * may give by the rules of the line breaker (a space grows by half and shrinks by a third of its width, the letters of a word
+   * are drawn up to 2 % wider or narrower for r = 1; see `print/markdown-layout.ts`). `loose`: lines with r above 1, `ragged`:
+   * lines with r above 2.5, left unjustified because closing them up would have looked worse, `shrunk`: lines set tighter than
+   * natural, `hyphenated`: lines that end in a hyphen, `meanSquare`: the mean of r squared with r kept between -1 and 3
+   * (0 = every line fits at its natural width; smaller is better).
+   */
+  justification?: { lines: number; loose: number; ragged: number; shrunk: number; hyphenated: number; meanSquare: number };
   /** The PDF itself when `output` was 'blob'. */
   blob?: Blob;
   /** Where the time went (ms): render, measure, svg (drawing the notes), apparatus, save, total. */
@@ -382,9 +423,10 @@ export class PdfExportService {
   private async newDocument(opts: Pick<PdfExportOptions, 'settings' | 'pageFormat' | 'pageSizePt' | 'wrapDocument'>): Promise<{ doc: jsPDF; s: any; fontFamily: string }> {
     const s: any = { ...(opts.settings || {}), ...(opts.pageFormat ? { pdfFormat: opts.pageFormat, pdfOrientation: 'portrait' } : {}) };
     const real = new jsPDF({ unit: 'pt', format: opts.pageSizePt ?? pdfPageFormat(s.pdfFormat), orientation: (s.pdfOrientation || 'portrait'), compress: true });
-    // ff fi fl ffi ffl as ligatures (the "setter"); not for the figures (SVG), whose fonts are those of the viewer
+    // ff fi fl ffi ffl as ligatures (the "setter"), fb fh fj fk only in the words of the setting `pdfLigatureWords` and of the built-in list, Th at the
+    // start of a word; not for the figures (SVG), whose fonts are those of the viewer
     // `59^CM`: CM raised; ⟨ ⟩ ⌞ ⌟ ◌, which the text fonts lack, drawn as strokes
-    const doc = withCaretSuperscript(withDrawnGlyphs(opts.wrapDocument ? opts.wrapDocument(real) : withLigatures(real)));
+    const doc = withCaretSuperscript(withDrawnGlyphs(opts.wrapDocument ? opts.wrapDocument(real) : withLigatures(real, ligatureWordSet(s.pdfLigatureWords))));
     const fontSetting: string = s.pdfFontFamily || PRINT_PDF_DEFAULTS.pdfFontFamily;
     const fontFamily = embeddedFamily(fontSetting) || fontSetting;
     if (embeddedFamily(fontFamily)) await registerEmbeddedFont(doc, fontFamily);
@@ -403,7 +445,7 @@ export class PdfExportService {
   }
 
   private async exportInner(jobsIn: PdfDocJob[], opts: PdfExportOptions): Promise<PdfExportStats> {
-    if (!jobsIn.length) throw new Error('Nothing to print');
+    if (!jobsIn.length && !opts.textParts?.front?.length) throw new Error('Nothing to print');   // without documents the front text parts are the print
     // Documents of one manuscript belong together: each manuscript is a chapter (stable by first appearance).
     const sourceKeyOf = (j: PdfDocJob): string => (j.source as any)?.id ?? (j.sigle || (j.source as any)?.quellensigle || '');
     // Several manuscripts can form one chapter (the printed volume II-2 sets "11. Bamberg | Ba 12 | Ba 45"): the setting
@@ -412,7 +454,7 @@ export class PdfExportService {
     const chapterKeyOf = (j: PdfDocJob): string => (groupField && sourceFieldText(j.source, groupField)) || sourceKeyOf(j);
     // A unit (a play) is a chapter of its own, as a manuscript is; the descriptions, notation and folio labels below still go by manuscript.
     const arranging = opts.arrangeRelated !== false;
-    const { items: jobs, chapterNo, chapterFirst, labels, sections, see, keys: chapterKeys, count: chapterCount } = chapterize(
+    const { items: jobs, chapterNo, chapterFirst, labels, sections, units, see, keys: chapterKeys, count: chapterCount } = chapterize(
       jobsIn,
       arranging ? chapterKeyFn(jobsIn, (j) => j.document, chapterKeyOf, opts.settings) : chapterKeyOf,
       arranging ? (items) => arrangeChapter(items, (j) => j.document, opts.settings, opts.relatedAt ?? 'block') : undefined,
@@ -450,14 +492,15 @@ export class PdfExportService {
         const maxContentY = pageHeight - pdfMarginBottom;
 
         // Two-column text (the source descriptions, as in the printed volume): a full column goes on in the next one, then on a new page.
-        let mdCols: { w: number; gap: number; shift: number; second: boolean; top: number; firstEnd: number; limit?: number; last?: { after: number; h: number } } | null = null;
+        // `count` columns (two as a rule, three for a register of short entries, `PdfTextPart.columns`); `col` is the one being filled.
+        let mdCols: { w: number; gap: number; shift: number; col: number; count: number; top: number; firstEnd: number; limit?: number; last?: { after: number; h: number } } | null = null;
         let mdPageBreaks = 0;   // pages added by checkPageOverflow: a dry run of balanced columns must not need any
         const checkPageOverflow = (neededHeight: number) => {
           if (cursorY + neededHeight > (mdCols?.limit ?? maxContentY)) {
-            if (mdCols && !mdCols.second) {
-              mdCols.firstEnd = cursorY;
-              mdCols.second = true;
-              mdCols.shift = mdCols.w + mdCols.gap;
+            if (mdCols && mdCols.col < mdCols.count - 1) {
+              mdCols.firstEnd = Math.max(mdCols.firstEnd, cursorY);   // the longest of the finished columns
+              mdCols.col++;
+              mdCols.shift = mdCols.col * (mdCols.w + mdCols.gap);
               cursorY = mdCols.top;
               return;
             }
@@ -465,7 +508,8 @@ export class PdfExportService {
             doc.addPage();
             cursorY = pdfMarginTop;
             if (mdCols) {
-              mdCols.second = false; mdCols.shift = 0; mdCols.top = pdfMarginTop;
+              mdCols.col = 0; mdCols.shift = 0; mdCols.top = pdfMarginTop;
+              mdCols.firstEnd = 0;   // the columns of the page before do not count for where the text on this one ends
               // the last page of a text whose columns are balanced (see `balancedTail` in drawMdVolume) ends higher
               mdCols.limit = mdCols.last && mdPageBreaks === mdCols.last.after ? pdfMarginTop + mdCols.last.h : undefined;
             }
@@ -480,6 +524,12 @@ export class PdfExportService {
         const coverPages = (opts.cover ? 1 : 0) + extraCovers.length;
         let titlePageCount = coverPages + (useTitlePage ? 1 : 0);
         for (let i = 0; i < titlePageCount; i++) doc.addPage();
+        // `pdfRectoStarts` (facing pages): the first part behind the front pages starts on a right-hand (odd) page. If the front pages
+        // end on a right-hand one, a blank page is kept behind them (`trailingBlank`); the contents table, which grows into further front
+        // pages, puts its pages before it and takes it away again when the count comes out odd (see "Facing pages" below).
+        const rectoStarts = !!s.pdfRectoStarts && !!mirrorMargins;
+        let trailingBlank = 0;
+        if (rectoStarts && titlePageCount % 2 === 1) { doc.addPage(); titlePageCount++; trailingBlank = 1; }
         cursorY = pdfMarginTop;
         // Page numbers shown: the edition from 1, or — counting the front pages — behind them (fixed from the start; a
         // contents table that grows into further pages cannot move what is already recorded).
@@ -570,6 +620,56 @@ export class PdfExportService {
           cursorY += fs * 1.6;
           suppressDocRule = true;
         };
+        /**
+         * A unit (a play) inside the manuscript's chapter (setting `pdfUnitsInChapter`): its title, then what the settings list about it
+         * (`pdfUnitFields`, each the first value any document of the unit has), as the manuscript's data stand at the start of its chapter.
+         */
+        const unitFieldKey = relationFields(opts.settings as any).unitId;
+        const unitDocsOf = (ji: number): Document[] => {
+          const id = metadataFieldValue(jobs[ji].document, unitFieldKey).trim();
+          return jobs.filter((j, k) => chapterKeys[k] === chapterKeys[ji] && metadataFieldValue(j.document, unitFieldKey).trim() === id).map((j) => j.document);
+        };
+        const firstValue = (docs: Document[], key: string): string => {
+          for (const d of docs) { const v = metadataFieldValue(d, key).trim(); if (v) return v; }
+          return '';
+        };
+        const unitTitleOf = (ji: number): string => {
+          const titleKey = String((s as any).pdfUnitTitleField || '').trim();
+          return (titleKey && firstValue(unitDocsOf(ji), titleKey)) || metadataFieldValue(jobs[ji].document, unitFieldKey).trim();
+        };
+        /** The first listed datum the unit has (the feast of a play): grey behind its title in the contents, where two plays of one manuscript have the same title. */
+        const unitFirstValue = (ji: number): string => {
+          const fields: { key: string }[] = Array.isArray((s as any).pdfUnitFields) ? (s as any).pdfUnitFields : [];
+          for (const f of fields) { const v = firstValue(unitDocsOf(ji), f.key); if (v) return v; }
+          return '';
+        };
+        const drawUnitBlock = (ji: number): void => {
+          const docs = unitDocsOf(ji);
+          const fields: { key: string; label?: string }[] = Array.isArray((s as any).pdfUnitFields) ? (s as any).pdfUnitFields : [];
+          const rows = fields.map((f) => ({ label: String(f.label ?? ''), value: typo(firstValue(docs, f.key)) })).filter((r) => r.value);
+          cursorY += 6;
+          drawBoldLines(unitTitleOf(ji), textX, 12, textColumnW);
+          cursorY += 6;
+          if (rows.length) {
+            const fsU = 9;
+            doc.setFont(fontFamily, 'normal');
+            doc.setFontSize(fsU);
+            const labelW = Math.min(110, Math.max(...rows.map((r) => doc.getTextWidth(r.label))) + 10) * (rows.some((r) => r.label) ? 1 : 0);   // no label column when no datum has a label
+            for (const r of rows) {
+              const lines: string[] = doc.splitTextToSize(r.value, Math.max(60, textColumnW - labelW));
+              if (r.label) {
+                doc.setTextColor(PDF_KEY_GREY, PDF_KEY_GREY, PDF_KEY_GREY);
+                doc.text(r.label, textX, cursorY + fsU);
+              }
+              doc.setTextColor(0, 0, 0);
+              lines.forEach((l, k) => doc.text(l, textX + labelW, cursorY + fsU + k * fsU * 1.3));
+              cursorY += fsU * 1.3 * lines.length + 1.5;
+            }
+            cursorY += 3;
+          }
+          cursorY += 14;
+          suppressDocRule = true;
+        };
         /** Document ID -> label of its frame, for the references in the comments ("wie [4P]"). */
         const docRefs = new Map<string, string>();
         jobs.forEach((j, ji) => { const id = (j.document.dokumenten_id || '').trim(); if (id && boxTextOf(ji)) docRefs.set(id, boxTextOf(ji)); });
@@ -619,6 +719,22 @@ export class PdfExportService {
         type LinkPlace = { page: number; front: boolean; y: number };
         const linkAreas: { page: number; front: boolean; x: number; y: number; w: number; h: number; to: string | { shown: number } }[] = [];
         const linkPlaces = new Map<string, LinkPlace>();
+        /** Where each document of the edition starts (page and y of its heading), for the QR code in the margin (`pdfDocumentQr`). */
+        const qrSpots: Array<{ job: number; page: number; y: number }> = [];
+        /** Where each chapter heading of the edition starts (page and y of its first line), for the QR code of the chapter (`pdfChapterQr`). `url` is the address it holds. */
+        const chapterQrSpots: Array<{ job: number; page: number; y: number; url: string }> = [];
+        const chapterQrConf = s.pdfChapterQr?.url ? s.pdfChapterQr : null;
+        const chapterQrSideOf = (): number => ((chapterQrConf?.sizeMm ?? s.pdfDocumentQr?.sizeMm ?? 8) * 72) / 25.4;
+        /** The address of the QR code at the heading of the chapter of job `ji`, or `null` (no setting, a chapter that is a play, no document gives the template a value). */
+        const chapterQrCache = new Map<string, string | null>();
+        const chapterQrNoted = new Set<string>();
+        const chapterQrUrlOf = (ji: number): string | null => {
+          if (!chapterQrConf || chapterKeys[ji].startsWith(UNIT_CHAPTER)) return null;
+          if (!chapterQrCache.has(chapterKeys[ji])) {
+            chapterQrCache.set(chapterKeys[ji], chapterQrAddress(chapterQrConf.url, jobs.filter((_, k) => chapterKeys[k] === chapterKeys[ji]).map((j) => j.document)));
+          }
+          return chapterQrCache.get(chapterKeys[ji])!;
+        };
         const currentPage = (): number => (doc as any).internal.getCurrentPageInfo().pageNumber;
         const linkArea = (x: number, y: number, w: number, h: number, to: string | { shown: number }): void => {
           if (!links || dry || !(w > 0)) return;
@@ -647,12 +763,27 @@ export class PdfExportService {
          */
         const drawChapterBlock = (ji: number, x: number, width: number, full: boolean, ownOnly = false): void => {
           const src: any = jobs[ji].source || {};
-          drawBoldLines(chapterTitleOf(ji), x, full ? 14 : 11.5, width);
+          // The QR code of the chapter (`pdfChapterQr`) stands flush with the right edge of the text block, level with the first line of the block, as the code of a
+          // document stands level with its heading line. The lines of the block that begin beside it are set narrower by the side of the code and a gap, so that no text runs under it.
+          const chapterUrl = full ? chapterQrUrlOf(ji) : null;
+          const codeSide = chapterUrl ? chapterQrSideOf() : 0;
+          const blockTop = cursorY;
+          const widthAt = (): number => (codeSide && cursorY - blockTop < codeSide + 2 ? width - codeSide - 8 : width);
+          if (full && chapterQrConf && !dry && !chapterQrNoted.has(chapterKeys[ji])) {
+            chapterQrNoted.add(chapterKeys[ji]);                              // once per chapter, whether it got a code or not
+            if (chapterUrl) {
+              chapterQrSpots.push({ job: ji, page: editionPage(), y: blockTop, url: chapterUrl });
+            } else if (!chapterKeys[ji].startsWith(UNIT_CHAPTER)) {
+              stats.chapterQrSkipped = (stats.chapterQrSkipped || 0) + 1;
+              (stats.chapterQrSkippedChapters ||= []).push(ownSiglumOf(ji) || chapterTitleOf(ji));
+            }
+          }
+          drawBoldLines(chapterTitleOf(ji), x, full ? 14 : 11.5, widthAt());
           cursorY += 9;
           // every manuscript of the chapter on a line of its own ("Bamberg, Staatsbibliothek, Msc. lit. 12 | Ba 12")
           (ownOnly ? [ji] : membersOf(ji)).forEach((mi, k) => {
             if (k > 0) cursorY += full ? 4 : 3;
-            drawBoldLines(headOf(mi), x, full ? 10.5 : 8.5, width);
+            drawBoldLines(headOf(mi), x, full ? 10.5 : 8.5, widthAt());
           });
           cursorY += full ? 14 : 10;
           if (full) {
@@ -674,6 +805,13 @@ export class PdfExportService {
         // Part pages (print volume): a page with the part's name in grey and a hairline rule running
         // off the right edge — no running head, no page number (the page still counts).
         const partPages = new Set<number>();
+        /** `pdfRectoStarts`: a main part starts on a right-hand page; on a left-hand one the page stays blank (no running head, no number, but it counts). */
+        const startOnRecto = (): void => {
+          if (!rectoStarts || doc.getNumberOfPages() % 2 === 1) return;
+          partPages.add(doc.getNumberOfPages());
+          doc.addPage();
+          cursorY = pdfMarginTop;
+        };
         // where each part of the volume begins (physical page, before the front pages grew): the running head names it
         const partStarts: { page: number; name: string }[] = [];
         const markPart = (name: string): void => { partStarts.push({ page: doc.getNumberOfPages(), name }); };
@@ -834,6 +972,10 @@ export class PdfExportService {
             const drawChapter = () => drawChapterBlock(ji, textX, textColumnW, true);
             defer(dryRun(drawChapter), drawChapter);
           }
+          if (multi && units[ji]) {
+            const drawUnit = () => drawUnitBlock(ji);
+            defer(dryRun(drawUnit), drawUnit);
+          }
           if (multi && showBox && sections[ji]) {
             const title = sections[ji]!;
             const drawSection = () => { if (!dry && !sectionPages.has(chapterKeyOf(jobs[ji]))) sectionPages.set(chapterKeyOf(jobs[ji]), { title, page: editionPage() }); drawSectionTitle(title); };
@@ -858,6 +1000,7 @@ export class PdfExportService {
                 doc.line(textX, cursorY - fsH - 3, pageWidth - pdfMarginRight, cursorY - fsH - 3);
               }
               suppressDocRule = false;
+              if (!dry) qrSpots.push({ job: ji, page: editionPage(), y: cursorY - fsH });       // the top of the heading line: the QR code stands level with it
               drawBox(boxTextOf(ji), cursorY, fsH);
               linkBoxTo(boxTextOf(ji), cursorY, fsH, `aphead:${ji}`);
               // the heading is whatever the settings list: fields, labels, styles
@@ -1025,7 +1168,7 @@ export class PdfExportService {
                 if (refs.length) {
                   doc.setFontSize(pdfParatextFontSize - 1);
                   doc.setFont(fontFamily, 'italic');
-                  const refLines: string[] = doc.splitTextToSize(refs.join('\n'), Math.max(60, pageWidth - pdfMarginRight - textX));
+                  const refLines: string[] = doc.splitTextToSize(typo(refs.join('\n')), Math.max(60, pageWidth - pdfMarginRight - textX));
                   const refNeed = refLines.length * (pdfParatextFontSize - 1) * 1.4 + pdfParatextSpacing;
                   defer(refNeed, () => {
                     doc.setFontSize(pdfParatextFontSize - 1);
@@ -1408,7 +1551,7 @@ export class PdfExportService {
                 // The editors also write the folio change into the text: "|| DE SANCTA MARIA (|| f. 157)". The bars say the same as the
                 // folio at the end, so both go and the folio stands at the right edge like any other.
                 const folioAtEnd = /\s*\(\s*(\|{1,2})?\s*(f{1,2}\.\s*[^()]+)\)\s*$/.exec(block.text || '');
-                let txt = folioAtEnd ? block.text.slice(0, folioAtEnd.index) : block.text;
+                let txt = typo(folioAtEnd ? block.text.slice(0, folioAtEnd.index) : block.text);
                 if (folioAtEnd?.[1]) txt = txt.replace(/^\s*\|{1,2}\s*/, '');
                 const folioText = folioAtEnd ? folioAtEnd[2].trim() : '';
 
@@ -1416,8 +1559,11 @@ export class PdfExportService {
                   doc.setFontSize(pdfParatextFontSize);
                   doc.setFont(fontFamily, "normal");
                   const folioW = folioText ? doc.getTextWidth(folioText) + 12 : 0;
-              
+                  // a rubric in capitals ("VERSUS MULIERUM") is letter-spaced a little: closely set capitals look cramped
+                  const rubricSpace = isAllCaps(txt) ? pdfParatextFontSize * RUBRIC_CAPS_TRACKING : 0;
+                  doc.setCharSpace(rubricSpace);
                   const splitText = doc.splitTextToSize(txt, Math.max(60, pageWidth - pdfMarginRight - textX - folioW));
+                  doc.setCharSpace(0);
                   // Space by what the rubric is (print/paratext-spacing.ts): a heading gets more room below, a label of the next line
                   // less below and more above, a note on the line before none above. Extra room above only after a line of notation
                   // or another rubric (a section start has its own), and only what the rubric before has not left already.
@@ -1432,7 +1578,9 @@ export class PdfExportService {
                   defer(ownNeed, () => {
                     doc.setFontSize(pdfParatextFontSize);
                     doc.setFont(fontFamily, "normal");
+                    doc.setCharSpace(rubricSpace);
                     doc.text(splitText, textX, cursorY);
+                    doc.setCharSpace(0);
                     if (folioText) doc.text(folioText, pageWidth - pdfMarginRight - doc.getTextWidth(folioText), cursorY);
                     lastParatextBaselineY = cursorY + (splitText.length - 1) * pdfParatextFontSize * doc.getLineHeightFactor();
                     lastParatextPage = doc.getNumberOfPages();
@@ -1786,8 +1934,11 @@ export class PdfExportService {
           return w;
         };
         const mdHyphenate = hyphenate ? hyphenateWord : undefined;
-        const MD_MAX_STRETCH = 1;   // largest extra width per gap in a justified line, in space widths
+        /** The largest stretch ratio at which a justified line is closed up (1 = every gap and every letter at the stretch the line breaker allows); a line that would need more stays ragged. */
+        const MD_MAX_RATIO = 2.5;
+        const justifyTally = { lines: 0, loose: 0, ragged: 0, shrunk: 0, hyphenated: 0, sum: 0 };
         let mdPlainLists = false;   // lists without bullets, the entries hanging (the literature of a description)
+        let mdDenseTables = false;  // every table in the small type and close rows of a wide one (a concordance in one column: tables of two columns look like those of twelve)
         let mdTextAlign: 'left' | 'justify' = 'left';
         let mdQuoteBars: number[] = [];   // x of the rules of the block quotes around the text being drawn
         const mdImages = new Map<string, LoadedImage | null>();
@@ -1797,13 +1948,38 @@ export class PdfExportService {
             const by = top + li * lh + size;
             const free = width - lineWidth(line);
             const dx = align === 'center' ? free / 2 : align === 'right' ? free : 0;
-            // justified: the free room is shared out over the gaps between words (pieces that touch stay together)
+            // Justified: the free room (or the excess, up to what the line breaker allows) is taken up by the gaps between words
+            // (pieces that touch stay together) and by the letters, which are drawn a little wider or narrower (`GLYPH_EXPANSION`)
+            // in the same ratio. A line that would have to be stretched too far (a long web address could not follow on it)
+            // stays ragged: gaps of several spaces are worse than the unequal right edge.
             let gaps = 0;
             if (align === 'justify') line.forEach((p, k) => { if (k > 0 && p.x - (line[k - 1].x + line[k - 1].width) > 0.1) gaps++; });
-            // A line that would have to be stretched too far (a long web address could not follow on it) stays ragged: gaps of
-            // several spaces are worse than the unequal right edge. The limit is one extra space width per gap.
-            const stretch = gaps && free > 0 ? free / gaps : 0;
-            const extra = align === 'justify' && stretch <= mdMeasure(' ', 'normal', size) * MD_MAX_STRETCH ? stretch : 0;
+            const space = mdMeasure(' ', 'normal', size);
+            const natural = lineWidth(line);
+            let ratio = 0;             // the stretch ratio of the line (negative: it is set tighter than natural)
+            let extra = 0;             // the room added to each gap (pt), measured before the glyphs are scaled
+            let scale = 1;             // the horizontal scale of the glyphs of the line
+            if (align === 'justify' && gaps) {
+              const flex = gaps * space * (free < 0 ? SPACE_SHRINK : SPACE_STRETCH) + (natural - gaps * space) * GLYPH_EXPANSION;
+              ratio = free / flex;
+              if (ratio >= -1.05 && ratio <= MD_MAX_RATIO) {
+                scale = 1 + Math.max(-1.05, Math.min(1.5, ratio)) * GLYPH_EXPANSION;
+                extra = (width / scale - natural) / gaps;
+              }
+              if (!dry) {      // a dry run (measuring) must not count twice
+                const j = justifyTally;
+                j.lines++;
+                if (ratio > 1) j.loose++;
+                if (ratio > MD_MAX_RATIO) j.ragged++;
+                if (ratio < 0) j.shrunk++;
+                if (/[-\u2013]$/.test(line[line.length - 1]?.text ?? '')) j.hyphenated++;
+                j.sum += Math.min(Math.max(ratio, -1), 3) ** 2;
+              }
+            }
+            // the line is drawn in a frame stretched horizontally about its left edge; only text in it is affected
+            const x0 = x + dx;
+            const framed = scale !== 1 && !dry;
+            if (framed) { const raw = (doc as any).internal.write.bind((doc as any).internal); raw('q'); raw(`${scale.toFixed(5)} 0 0 1 ${(x0 * (1 - scale)).toFixed(3)} 0 cm`); }
             let moved = 0;
             for (const [k, p0] of line.entries()) {
               if (k > 0 && extra && p0.x - (line[k - 1].x + line[k - 1].width) > 0.1) moved += extra;
@@ -1820,8 +1996,13 @@ export class PdfExportService {
               } else doc.text(p.text, x + dx + p.x + (p.lead ?? 0), py);
               // a link stays clickable; in print it is plain text, as in the printed volume
               const url = p.href ? safeHref(p.href) : null;
-              if (url) doc.link(x + dx + p.x, by - size, p.width, size + 2, { url });
+              const start = url ? START_LINK.exec(url) : null;
+              // `#start:<n>` leads to the start of the n-th document of the volume (a page reference of a register)
+              const lx = x0 + scale * p.x;      // a link area follows the scaled letters
+              if (start) linkArea(lx, by - size, p.width * scale, size + 2, `start:${start[1]}`);
+              else if (url) doc.link(lx, by - size, p.width * scale, size + 2, { url });
             }
+            if (framed) (doc as any).internal.write('Q');
           });
           doc.setTextColor(0, 0, 0);
         };
@@ -1837,7 +2018,7 @@ export class PdfExportService {
           }
           const lh = o.lead ?? size * 1.38;
           const hang = o.hang ?? 0;
-          const lines = layoutInlines(ins, size, width - hang, mdMeasure, { bold: o.bold, firstW: o.indent ? width - o.indent : hang ? width : undefined, hyphenate: o.noHyphens ? undefined : mdHyphenate });
+          const lines = layoutInlines(ins, size, width - hang, mdMeasure, { bold: o.bold, firstW: o.indent ? width - o.indent : hang ? width : undefined, hyphenate: o.noHyphens ? undefined : mdHyphenate, justify: o.align === 'justify' });
           if (o.indent && lines[0]) lines[0] = lines[0].map((p) => ({ ...p, x: p.x + o.indent! }));
           // No orphan (the first line of a paragraph alone at the foot of a column or page) and no widow (its last line
           // alone at the head of the next): at least two lines on each side of a break; a paragraph of two or three lines
@@ -1858,7 +2039,7 @@ export class PdfExportService {
             }
             o.onLine?.(li, line, cursorY, x);
             // the last line of a justified paragraph stays as it is
-            drawMdLines([line], x, cursorY, width - lx, size, lh, o.align === 'justify' && li === lines.length - 1 ? 'left' : o.align);
+            drawMdLines([line], x, cursorY, width - lx, size, lh, o.align === 'justify' && li === lines.length - 1 && lineWidth(line) <= width - lx ? 'left' : o.align);
             cursorY += lh;
           });
         };
@@ -1872,7 +2053,7 @@ export class PdfExportService {
           // the authors left it empty and set the real head (bold) in the first row, as in the synopsis of Kön D and KöAE 3.
           // That row becomes the head; a table of this width without a bold first row is ruled without a head.
           const emptyHead = b0.head.every((c) => !mdPlain(c));
-          const wide = b0.head.length > 3;
+          const wide = b0.head.length > 3 || mdDenseTables;
           const firstBold = !!b0.rows[0]?.some((c) => mdPlain(c)) && b0.rows[0].every((c) => !mdPlain(c) || c.every((i) => i.bold || !i.t.trim()));
           const b = emptyHead && wide && firstBold ? { ...b0, head: b0.rows[0].map((c) => c.map((i) => ({ ...i, bold: false }))), rows: b0.rows.slice(1) } : b0;
           const headless = emptyHead && wide && !firstBold;
@@ -1883,7 +2064,7 @@ export class PdfExportService {
           const padY = emptyHead && !wide ? 0.5 : wide ? 1.2 : 2.2;   // a plain list (empty head) is set closer
           const n = b.head.length;
           const isNote = (r: MdInline[][]) => n > 1 && !!mdPlain(r[0]) && r.slice(1).every((c) => !mdPlain(c));
-          const italic = (c: MdInline[]) => c.map((i) => ({ ...i, italic: true }));
+          const italic = (c: MdInline[]) => c.map((i) => (i.t === '\n' ? i : { ...i, italic: true }));   // a line break in a head cell stays one (styled, it would read as a space)
           const natural = (c: MdInline[]) => Math.max(0, ...layoutInlines(c, size, 1e5, mdMeasure).map(lineWidth));
           const longest = (c: MdInline[]) => Math.max(0, ...c.flatMap((i) => i.t.split(/\s+/).map((w) => mdMeasure(w, i.bold ? 'bold' : i.italic ? 'italic' : 'normal', size, i.sc))));
           const sized = [b.head.map(italic), ...b.rows.filter((r) => !isNote(r))];
@@ -1925,7 +2106,7 @@ export class PdfExportService {
           };
           const head = layoutRow(b.head, true);
           const body = b.rows.map((r) => layoutRow(r, false));
-          const where = () => `${doc.getNumberOfPages()}:${mdCols?.second ? 2 : 1}`;
+          const where = () => `${doc.getNumberOfPages()}:${(mdCols?.col ?? 0) + 1}`;
           const left = () => x0 + (mdCols?.shift ?? 0);
           const rule = (y: number, w: number, grey: number) => {
             doc.setDrawColor(grey, grey, grey);
@@ -2088,11 +2269,16 @@ export class PdfExportService {
           if (k < 1 || !b.inlines.slice(0, k).every((i) => i.italic || !i.t.trim())) return null;
           return { label: b.inlines.slice(0, k), rest: b.inlines.slice(k + 1) };
         };
-        const drawMdVolume = (all: MdBlock[], sigle: string, sourceLine: string, textPart = false, wide = false): void => {
+        /**
+         * `register`: the number of columns (2 or 3) of a register (index): the paragraphs before the first other block stay across
+         * the page (the introduction), the rest runs in that many columns in smaller type, ragged, its list entries hanging.
+         */
+        const drawMdVolume = (all: MdBlock[], sigle: string, sourceLine: string, textPart = false, wide = false, register = 0): void => {
           // a text with margin labels runs in two columns from its start, each with a narrow column of labels; it is set in
           // the measures of the notes on use of the printed volume II-2: 10 pt on 12.1 pt, columns of 79 + 147 pt, gutter 14.4 pt
-          const withLabels = all.some((b) => !!marginLabelOf(b) || (b.kind === 'paragraph' && hasMarginAnchors(b.inlines)));
-          const fs = withLabels ? 10 : pdfFontSize - 1;
+          const withLabels = !register && all.some((b) => !!marginLabelOf(b) || (b.kind === 'paragraph' && hasMarginAnchors(b.inlines)));
+          const count = register || 2;
+          const fs = withLabels ? 10 : register ? pdfFontSize - 2 : pdfFontSize - 1;
           const LEAD = withLabels ? 12.1 : fs * 1.38;
           // a part of running text spans the whole type area from margin to margin, as in the printed volume; a source
           // description keeps to the text edge of the edition (right of the column of chant numbers)
@@ -2104,7 +2290,8 @@ export class PdfExportService {
           list = list.filter((b) => !(b.kind === 'list' && b.items.length && b.items.every((it) => titles.has(mdPlain(it.inlines)))));
           // in a part of running text a level-1 heading is a title of the size of the part's own title and stays in one column
           // (editorial signs, then abbreviations, on one page); the two columns start with the first smaller heading
-          const at = withLabels ? 0 : list.findIndex((b) => b.kind === 'heading' && !(textPart && b.level === 1));
+          const at = withLabels ? 0 : register ? list.findIndex((b) => b.kind !== 'paragraph')
+            : list.findIndex((b) => b.kind === 'heading' && !(textPart && b.level === 1));
           const said = new Set([sourceLine, sigle, [sourceLine, sigle].filter(Boolean).join(' | ')].filter(Boolean).map(squash));
           let lead = at < 0 ? list : list.slice(0, at);
           lead = lead.filter((b) => !(b.kind === 'paragraph' && said.has(squash(mdPlain(b.inlines)))));
@@ -2117,16 +2304,20 @@ export class PdfExportService {
               checkPageOverflow(60);
               drawMdFlow(b.inlines, X0, TW, 16, { bold: true });
               cursorY += 12;
-            } else if (b.kind === 'paragraph') { drawMdFlow(b.inlines, X0, TW, fs); cursorY += fs * 1.2; }
+            } else if (b.kind === 'paragraph') {
+              const leadFs = register ? pdfFontSize - 1 : fs;   // the introduction of a register in the size of running text
+              drawMdFlow(b.inlines, X0, TW, leadFs); cursorY += leadFs * 1.2;
+            }
             else drawMdBlocks([b], X0, TW, fs);
           }
           if (!body.length) return;
-          const gap = withLabels ? 14.4 : 16;
-          const w = (TW - gap) / 2;
+          const gap = withLabels ? 14.4 : register >= 3 ? 12 : 16;
+          const w = (TW - (count - 1) * gap) / count;
           const lh = LEAD;
           cursorY += fs * 0.6;
           checkPageOverflow(lh * 4);
           mdPlainLists = true;
+          mdDenseTables = register === 1;
           let afterHeading = true;
           const lw = withLabels ? Math.round(w * 0.35 * 10) / 10 : 0;   // the column of the margin labels inside each text column
           /** Where the last label of a column ends, so that labels of neighbouring lines do not overlap. */
@@ -2174,7 +2365,7 @@ export class PdfExportService {
             afterHeading = false;
           };
           const drawText = (blocks: MdBlock[]): void => {
-            blocks.forEach((b) => {
+            blocks.forEach((b, bi) => {
               const ml = withLabels ? marginLabelOf(b) : null;
               if (withLabels && b.kind === 'heading') {
                 // bold, above the text column (not above the labels), as the sections of the notes in the printed volume
@@ -2193,7 +2384,7 @@ export class PdfExportService {
                 afterHeading = false;
               } else if (b.kind === 'heading') {
                 if (cursorY > mdCols!.top) cursorY += fs * 0.9;
-                checkPageOverflow(lh * 3);    // a heading never ends a column alone
+                checkPageOverflow(lh * 3 + (blocks[bi + 1]?.kind === 'table' ? lh * 4 : 0));    // a heading never ends a column alone, nor stands apart from its table
                 drawMdFlow(b.inlines.map((i) => ({ ...i, italic: true })), X0, w, fs);
                 afterHeading = true;
               } else if (b.kind === 'paragraph') {
@@ -2207,12 +2398,12 @@ export class PdfExportService {
           };
           /** Two columns from here on, filled up to `limit` (the bottom of the page if not given). */
           const columns = (blocks: MdBlock[], limit?: number, last?: { after: number; h: number }): { second: boolean; end: number; breaks: number } => {
-            mdCols = { w, gap, shift: 0, second: false, top: cursorY, firstEnd: 0, limit, last };
-            mdTextAlign = 'justify';
+            mdCols = { w, gap, shift: 0, col: 0, count, top: cursorY, firstEnd: 0, limit, last };
+            mdTextAlign = register ? 'left' : 'justify';   // the entries of a register are ragged
             mdPageBreaks = 0;
             const resume = afterHeading;
             drawText(blocks);
-            const r = { second: mdCols.second, end: Math.max(cursorY, mdCols.firstEnd), breaks: mdPageBreaks };
+            const r = { second: mdCols.col > 0, end: Math.max(cursorY, mdCols.firstEnd), breaks: mdPageBreaks };
             afterHeading = resume;
             mdCols = null;
             mdTextAlign = 'left';
@@ -2230,9 +2421,11 @@ export class PdfExportService {
               dryRun(() => { const r = columns(blocks, top + h); ok = r.breaks === 0 && (!r.second || r.end <= top + h + 0.01); });
               return ok;
             };
-            let lo = total / 2;
-            let hi = total;
-            if (top + hi > maxContentY || !fits(hi)) { cursorY = columns(blocks).end; return; }
+            let lo = total / count;
+            // a register fills the columns of its last page evenly, however many columns the text needs; other texts only
+            // when everything fits into one column's height
+            let hi = register ? Math.min(total, maxContentY - top) : total;
+            if ((!register && top + hi > maxContentY) || !fits(hi)) { cursorY = columns(blocks).end; return; }
             while (hi - lo > 1) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
             const done = columns(blocks, top + hi);
             cursorY = done.end;
@@ -2258,7 +2451,7 @@ export class PdfExportService {
             cursorY = columns(blocks, undefined, { after: breaks, h: hi }).end;
           };
           // pictures and wide tables (more than three columns) across both columns; the text around them in columns
-          const fullWidth = (b: MdBlock): boolean => (b.kind === 'image' && !(/^\s*0?\.[0-3]\d*\s*$/.test(b.alt) || /^\s*0?\.4\s*$/.test(b.alt))) || (b.kind === 'table' && b.head.length > 3);
+          const fullWidth = (b: MdBlock): boolean => (b.kind === 'image' && !(/^\s*0?\.[0-3]\d*\s*$/.test(b.alt) || /^\s*0?\.4\s*$/.test(b.alt))) || (b.kind === 'table' && b.head.length > 3 && !register);   // a register keeps its tables in the column
           let pending: MdBlock[] = [];
           for (const b of body) {
             if (!fullWidth(b)) { pending.push(b); continue; }
@@ -2282,6 +2475,7 @@ export class PdfExportService {
           }
           balancedTail(pending);
           mdPlainLists = false;
+          mdDenseTables = false;
           cursorY += fs * 1.2;
         };
         const imageSources = (blocks: MdBlock[], into: Set<string>): void => {
@@ -2333,18 +2527,32 @@ export class PdfExportService {
         type TextPlace = 'front' | 'report' | 'back';
         const textPartRows: { title: string; page: number; front: boolean; place: TextPlace }[] = [];
         const textPartNames = new Set<string>();
+        let backParts = 0;   // text parts behind the critical report drawn so far
         /** A part of running text: front parts start on the page the edition would start on, back parts on a new page. */
         const textTitleTop = (s as any).pdfTextPartTitle === 'top';
         /** `pdfNotationWide`: the notation documentation (its headings and Markdown) across the whole type area. */
         const notationWide = !!(s as any).pdfNotationWide;
         const drawTextPart = async (tp: PdfTextPart, front: boolean, place: TextPlace = front ? 'front' : 'back'): Promise<void> => {
-          const blocks = parseMarkdown(tp.markdown || '');
+          // `{{page:<document>}}` becomes the page on which that document starts: known only behind the edition (print/page-references.ts)
+          const starts = place === 'front' ? undefined : documentStarts(docEntries.map((e) => ({ ids: [jobs[e.job].document.id, jobs[e.job].document.dokumenten_id], page: e.page, index: e.job })));
+          const refs = expandPageReferences(tp.markdown || '', starts, links);
+          if (refs.resolved || refs.missing.length) {
+            const seen = stats.pageReferences ?? { resolved: 0, missing: [] };
+            seen.resolved += refs.resolved;
+            for (const m of refs.missing) if (!seen.missing.includes(m)) seen.missing.push(m);
+            stats.pageReferences = seen;
+          }
+          const blocks = parseMarkdown(refs.markdown);
           const srcs = new Set<string>();
           imageSources(blocks, srcs);
           await Promise.all([...srcs].map(async (src) => { mdImages.set(src, await loadImage(src)); }));
           if (hyphenate) await loadHyphenation();
           // a front part starts on the page left free by the part before it (or the first page behind the front pages)
           if (!front) { doc.addPage(); cursorY = pdfMarginTop; }
+          // main parts start on a right-hand page: the front parts and the first part behind the report (the registers that follow it,
+          // short as they are, come on the next page); the parts of the critical report follow its page
+          if (place === 'back') backParts++;
+          if (tp.recto !== false && (front || (place === 'back' && backParts === 1))) startOnRecto();
           const title = (tp.title || '').trim();
           textPartRows.push({ title, page: editionPage(), front, place });
           textPartNames.add(title);
@@ -2363,7 +2571,7 @@ export class PdfExportService {
           } else if (volumeParts) drawPartPage(title);
           else if (title) cursorY = drawHeading(title, textX, cursorY + 3, textColumnW, 10) + 2;
           mdQuoteBars = [];
-          if (blocks.length) drawMdVolume(blocks, '', '', true);
+          if (blocks.length) drawMdVolume(blocks, '', '', true, false, tp.columns === 1 || tp.columns === 2 || tp.columns === 3 ? tp.columns : 0);
           if (front) { doc.addPage(); cursorY = pdfMarginTop; }
         };
 
@@ -2479,8 +2687,12 @@ export class PdfExportService {
           multiPart = hasApparatus || hasDescriptions || hasNotationDocs || hasTextParts;
           volumeParts = partStyle === 'volume' && multiPart;
           for (const tp of opts.textParts?.front ?? []) await drawTextPart(tp, true);
-          if (opts.textParts?.front?.length) markPart(L.edition);
-          if (volumeParts) drawPartPage(L.edition);
+          // a job without documents has no edition after its front parts: the page that the last part left free is not needed
+          if (!jobs.length && doc.getNumberOfPages() > 1) doc.deletePage(doc.getNumberOfPages());
+          // a job without documents has no edition part: its pages belong to the text parts
+          if (volumeParts && jobs.length) startOnRecto();
+          if (opts.textParts?.front?.length && jobs.length) markPart(L.edition);
+          if (volumeParts && jobs.length) drawPartPage(L.edition);
         }
         for (let ji = 0; ji < jobs.length; ji++) {
           opts.onProgress?.('Rendering ' + (jobs[ji].document.dokumenten_id || jobs[ji].document.textinitium || ''), ji, jobs.length);
@@ -2516,6 +2728,7 @@ export class PdfExportService {
         let reportPage = 0;
         if (reportPartPage) {
           doc.addPage();
+          startOnRecto();
           reportPage = editionPage();
           markPart(reportTitleText);
           const x = pageWidth * 0.4;
@@ -2547,6 +2760,7 @@ export class PdfExportService {
         }
         for (const tp of opts.textParts?.back ?? []) await drawTextPart(tp, false);
         stats.documents = docEntries.map((e) => ({ id: jobs[e.job].document.dokumenten_id || '', page: e.page }));
+        if (justifyTally.lines) stats.justification = { lines: justifyTally.lines, loose: justifyTally.loose, ragged: justifyTally.ragged, shrunk: justifyTally.shrunk, hyphenated: justifyTally.hyphenated, meanSquare: Math.round((justifyTally.sum / justifyTally.lines) * 1000) / 1000 };
         stats.apparatusPage = apparatusStarted ? apparatusPage : 0;
         stats.descriptionPage = descriptionStarted ? descriptionPage : 0;
         stats.notationPage = notationStarted ? notationPage : 0;
@@ -2568,7 +2782,7 @@ export class PdfExportService {
           const valX = cx + 9;
           const valW = Math.max(60, pageWidth - pdfMarginRight - valX);
           const startNewTitlePage = (): number => {
-            const target = titlePageCount + 1;
+            const target = titlePageCount + 1 - trailingBlank;   // before a trailing blank page
             doc.insertPage(target);      // behind the existing title pages, before the edition
             titlePageCount++;
             doc.setPage(target);
@@ -2627,8 +2841,9 @@ export class PdfExportService {
             // manuscript (chapter) > documents, each with the framed running number.
             type Row = { id: string; incipit: string; genre: string; page: number; plain?: boolean; chapter?: boolean; indent: number; depth: number; num?: string; bookmarkOnly?: boolean; sub?: string[] };
             const rows: Row[] = [];
-            const docIndent = chapterRows ? 24 : 12;
-            const docDepth = chapterRows ? 2 : 1;
+            const withUnits = units.some(Boolean);   // plays inside the manuscripts' chapters: a row for each play, the documents one step further in
+            const docIndent = (chapterRows ? 24 : 12) + (withUnits ? 12 : 0);
+            const docDepth = (chapterRows ? 2 : 1) + (withUnits ? 1 : 0);
             // the contents list the manuscripts only, like the printed volume; the documents stay in the bookmarks
             const manuscriptsOnly = contentsEdition !== 'documents';
             const twoLineChapters = (s as any).pdfContentsChapterLines === 'two';
@@ -2641,6 +2856,7 @@ export class PdfExportService {
                 if (twoLineChapters) rows.push({ id: '', incipit: (chapterCount > 1 ? chapterNo[e.job] + '. ' : '') + (placeOf(e.job) || siglumOf(e.job)), genre: '', page: e.page, plain: true, indent: 12, depth: 1, sub: membersOf(e.job).map(headOf) });
                 else rows.push({ id: '', incipit: chapterLabelOf(e.job), genre: '', page: e.page, plain: true, indent: 12, depth: 1 });
               }
+              if (units[e.job]) rows.push({ id: '', incipit: unitTitleOf(e.job), genre: unitFirstValue(e.job), page: e.page, plain: true, indent: docIndent - 12, depth: docDepth - 1 });
               rows.push({ id: j.document.dokumenten_id || '', incipit: j.document.textinitium || '', genre: genreOf(j.document), page: e.page, indent: docIndent, depth: docDepth, num: boxTextOf(e.job), bookmarkOnly: manuscriptsOnly });
             });
             const partRows: Record<PdfPartKey, () => void> = {
@@ -2767,6 +2983,13 @@ export class PdfExportService {
               }
             }
           }
+        }
+
+        // Facing pages: the front pages (covers, title pages, contents) must come to an even number, so that the first part starts on a
+        // right-hand page. The contents table may have grown by a page: the blank page kept for it is dropped, or one is added.
+        if (rectoStarts && titlePageCount % 2 === 1) {
+          if (trailingBlank) { doc.deletePage(titlePageCount); titlePageCount--; trailingBlank = 0; }
+          else { doc.insertPage(titlePageCount + 1); titlePageCount++; }
         }
 
         // References from each manuscript's start in the edition to its other parts
@@ -2907,6 +3130,76 @@ export class PdfExportService {
           }
         }
 
+
+        // QR code of each document (setting `pdfDocumentQr`): small and light grey, on the line of the document's heading, flush with the right edge of the
+        // text block, as the framed number stands at its left edge. Drawn as on a recto; the shift of the verso pages below moves it with the text.
+        const qrConf = s.pdfDocumentQr;
+        if (qrConf?.url && !dry) {
+          const side = (qrConf.sizeMm ?? 8) * 72 / 25.4;
+          const grey = qrConf.grey ?? 100;
+          doc.setFillColor(grey, grey, grey);
+          const drawn = new Set<number>();                                  // a document gets one code even if its heading is met twice
+          for (const spot of qrSpots) {
+            if (drawn.has(spot.job)) continue;
+            drawn.add(spot.job);
+            const d = jobs[spot.job].document;
+            const url = qrAddress(qrConf.url, d);
+            if (url === null) {                                              // the document lacks what the address needs (`{uuid}`, `{field:<name>}`): no code, but it is counted
+              stats.qrSkipped = (stats.qrSkipped || 0) + 1;
+              (stats.qrSkippedDocuments ||= []).push((d.dokumenten_id || '').trim() || String(d.id || ''));
+              continue;
+            }
+            const page = spot.page + pageShift();
+            const x = pageWidth - pdfMarginRight - side;
+            const y = Math.min(Math.max(spot.y, 10), pageHeight - side - 10);
+            const { size, runs } = qrRuns(url);
+            const m = side / size;
+            doc.setPage(page);
+            for (const [r, c, n] of runs) doc.rect(x + c * m, y + r * m, n * m, m, 'F');
+            stats.qrCodes = (stats.qrCodes || 0) + 1;
+          }
+        }
+
+        // QR code of each chapter (setting `pdfChapterQr`): the same size and grey as the document codes unless the setting says otherwise, at the first line of the chapter
+        // heading, flush with the right edge of the text block. The address comes from the documents of the chapter (`chapterQrAddress`).
+        if (chapterQrConf && !dry) {
+          const side = chapterQrSideOf();
+          const grey = chapterQrConf.grey ?? s.pdfDocumentQr?.grey ?? 100;
+          doc.setFillColor(grey, grey, grey);
+          for (const spot of chapterQrSpots) {
+            const page = spot.page + pageShift();
+            const x = pageWidth - pdfMarginRight - side;
+            const y = Math.min(Math.max(spot.y, 10), pageHeight - side - 10);
+            const { size, runs } = qrRuns(spot.url);
+            const m = side / size;
+            doc.setPage(page);
+            for (const [r, c, n] of runs) doc.rect(x + c * m, y + r * m, n * m, m, 'F');
+            stats.chapterQrCodes = (stats.chapterQrCodes || 0) + 1;
+          }
+        }
+
+        // Draft stamp (setting `pdfDraftStamp`), drawn in the foot margin as on a recto; the shift of the verso pages below moves it with the rest.
+        const stampText = (s.pdfDraftStamp || '').trim();
+        if (stampText) {
+          const footY = pageHeight - Math.min(pdfMarginBottom / 2, 24);
+          const footSize = 6.5;
+          doc.setFont(fontFamily, 'normal');
+          doc.setFontSize(footSize);
+          doc.setTextColor(140, 140, 140);
+          for (let pageNum = titlePageCount + 1; pageNum <= totalPages; pageNum++) {
+            doc.setPage(pageNum);
+            doc.text(stampText, pdfMarginLeft + printWidth / 2 - doc.getTextWidth(stampText) / 2, footY);
+          }
+          doc.setTextColor(0, 0, 0);
+        }
+
+        // PDF properties (title, author, subject, keywords, language), shown by every PDF reader and read by library catalogues
+        const meta = s.pdfMetadata;
+        if (meta) {
+          doc.setProperties({ title: meta.title || jobs[0].document.textinitium || '', author: meta.author || '', subject: meta.subject || '',
+            keywords: meta.keywords || '', creator: meta.creator || 'Monodi-Zero' });
+          if (meta.language) (doc as any).setLanguage?.(meta.language);
+        }
 
         // Facing pages: the layout above is that of a recto (inner margin left, outer right); a verso page is moved by the
         // difference of the margins, running head and links included, so that its outer margin is on the left.

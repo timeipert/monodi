@@ -1,4 +1,4 @@
-import { canSetLigatures, pdfTextString, registerLigatureGlyphs, setLigatures, withLigatures } from './ligatures';
+import { LIGATURE_WORDS, canSetLigatures, ligatureWordSet, pdfTextString, registerLigatureGlyphs, setLigatures, withLigatures } from './ligatures';
 
 describe('setLigatures (the setter)', () => {
   const ffi = 'ﬃ', ffl = 'ﬄ', ff = 'ﬀ', fi = 'ﬁ', fl = 'ﬂ';
@@ -35,6 +35,54 @@ describe('setLigatures (the setter)', () => {
     expect(setLigatures('auffällig und fides')).toBe(`auffällig und ${fi}des`);
     // "auf" inside a longer word is no prefix
     expect(setLigatures('Kauffrau')).toBe(`Kau${ff}rau`);
+  });
+});
+
+describe('word-level ligatures (fb fh fj fk, Th)', () => {
+  const th = '\uF10D', fj = '\uF10B', fb = '\uF105', ffb = '\uF106', fk = '\uF107', fh = '\uF109';
+
+  it('sets Th at the start of a word, not inside one', () => {
+    expect(setLigatures('Thomas Cantuariensis')).toBe(`${th}omas Cantuariensis`);
+    expect(setLigatures('The Thirteenth Century')).toBe(`${th}e ${th}irteenth Century`);
+    expect(setLigatures('(Thema)')).toBe(`(${th}ema)`);
+    expect(setLigatures('MaTh')).toBe('MaTh');
+    expect(setLigatures('Martha THOMAS')).toBe('Martha THOMAS');
+  });
+
+  it('does not set Th where a zero-width non-joiner stands', () => {
+    expect(setLigatures('T\u200Chomas')).toBe('Thomas');
+  });
+
+  it('leaves fb, fh, fj and fk as letters in a word that is not listed (the seam of a compound)', () => {
+    for (const w of ['Aufbau', 'Aufbewahrungsort', 'greifbar', 'aufhielt', 'Bandaufbau']) expect(setLigatures(w)).withContext(w).toBe(w);
+  });
+
+  it('sets them inside a listed word', () => {
+    expect(setLigatures('fjord')).toBe(`${fj}ord`);
+    expect(setLigatures('Fjord')).toBe('Fjord');                          // a capital F has no ligature
+    const words = ligatureWordSet(['Ifbo', 'offbe', 'ankfk', 'ifhe']);
+    expect(setLigatures('ifbo', words)).toBe(`i${fb}o`);
+    expect(setLigatures('offbe', words)).toBe(`o${ffb}e`);
+    expect(setLigatures('ankfk', words)).toBe(`ank${fk}`);
+    expect(setLigatures('ifhe', words)).toBe(`i${fh}e`);
+    expect(setLigatures('ifbo ifbo und aufbau', words)).toBe(`i${fb}o i${fb}o und aufbau`);
+  });
+
+  it('leaves the standard ligatures alone in a listed word', () => {
+    const words = ligatureWordSet(['fjordfisch']);
+    expect(setLigatures('fjordfisch', words)).toBe(`${fj}ord\uFB01sch`);
+  });
+
+  it('builds the word list from the built-in words and the setting, lower case', () => {
+    const set = ligatureWordSet(['Fjordland', ' ', 7, null]);
+    expect(set.has('fjordland')).toBeTrue();
+    expect(LIGATURE_WORDS.every((w) => set.has(w))).toBeTrue();
+    expect(ligatureWordSet().has('fjord')).toBeTrue();
+    expect(ligatureWordSet('nothing').size).toBe(LIGATURE_WORDS.length);
+  });
+
+  it('sets only the five standard ligatures when told so', () => {
+    expect(setLigatures('Thomas fjord fides', ligatureWordSet(), false)).toBe('Thomas fjord \uFB01des');
   });
 });
 

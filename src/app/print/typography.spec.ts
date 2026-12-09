@@ -1,4 +1,4 @@
-import { typo, typoPieces } from './typography';
+import { BOUND_SPACE, bindSpaces, typo, typoPieces } from './typography';
 
 describe('typo: ranges and dashes', () => {
   it('sets a hyphen between numbers as an en dash', () => {
@@ -42,5 +42,31 @@ describe('typoPieces: italic text', () => {
     const a = typoPieces("c'", 'italic');
     expect(a.map((x) => x.text)).toEqual(['c', "'"]);
     expect(a[1].gapBefore).toBeGreaterThan(0);
+  });
+});
+
+describe('typo: ellipsis', () => {
+  it('sets three dots as one ellipsis character', () => {
+    expect(typo('Improperia ... Lamentum')).toBe('Improperia … Lamentum');
+    expect(typo('wait...')).toBe('wait…');
+  });
+  it('leaves web addresses alone', () => {
+    expect(typo('see https://x.org/a...b')).toBe('see https://x.org/a...b');
+  });
+});
+
+describe('bindSpaces: references that stay on one line', () => {
+  const plain = (t: string) => bindSpaces(t).split(BOUND_SPACE).join('_');
+  it('binds an abbreviation to what follows it', () => {
+    expect(plain('siehe S. 217 und f. 102v, vgl. Mk 16')).toBe('siehe S._217 und f._102v, vgl._Mk_16');
+  });
+  it('binds a siglum to its number and chapter to verse', () => {
+    expect(plain('Pa 1139 und CAO 3782; Mt 28, 1–7; Mk 16, 1–8')).toBe('Pa_1139 und CAO_3782; Mt_28,_1–7; Mk_16,_1–8');
+  });
+  it('binds the century to Jh', () => {
+    expect(plain('im 12. Jh Mitte')).toBe('im 12._Jh Mitte');
+  });
+  it('leaves ordinary text and plain lists of numbers alone', () => {
+    expect(plain('Das ist 1, 2, 3, 4 und so weiter')).toBe('Das ist 1, 2, 3, 4 und so weiter');
   });
 });

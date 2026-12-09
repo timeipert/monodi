@@ -169,3 +169,26 @@ describe('arrange: the fields come from the settings', () => {
     expect(chapterKeyFn(items, mdoc, () => 'src')(items[0])).toBe('src');
   });
 });
+
+describe('arrange: plays inside the chapter of their manuscript (pdfUnitsInChapter)', () => {
+  const mapped = { pdfUnitsInChapter: true, relationFields: { unitId: 'SpielName' } };
+  const mdoc = (d: { id: string; unit?: string }): Document => ({ dokumenten_id: d.id, custom: d.unit ? { SpielName: d.unit } : {} } as unknown as Document);
+  const items = [{ id: 'a', unit: 'S1' }, { id: 'x' }, { id: 'b', unit: 'S2' }, { id: 'c', unit: 'S1' }, { id: 'd', unit: 'S2' }];
+
+  it('leaves the plays in the chapter of their manuscript', () => {
+    const key = chapterKeyFn(items, mdoc, () => 'src', mapped);
+    expect(items.map(key)).toEqual(['src', 'src', 'src', 'src', 'src']);
+  });
+
+  it('keeps each play together, numbers its documents from 1 and says where it begins', () => {
+    const r = arrangeChapter(items, mdoc, mapped);
+    expect(r.items.map((d, i) => `${d.id}=${r.labels[i]}`).join(' ')).toBe('a=1 c=2 x=1 b=1 d=2');
+    expect(r.units).toEqual(['S1', null, null, 'S2', null]);
+  });
+
+  it('numbers across the plays as before without the setting', () => {
+    const r = arrangeChapter(items, mdoc, { relationFields: { unitId: 'SpielName' } });
+    expect(r.labels).toEqual(['1', '2', '3', '4', '5']);
+    expect(r.units.every((u) => u === null)).toBe(true);
+  });
+});

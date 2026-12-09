@@ -7,6 +7,7 @@ import { FontStyle } from './rich-text';
  *  - `typo`: a hyphen between two numbers ("1-4", "6-19", "1.-2.", "1a-4b") and a hyphen with spaces around it become an
  *    en dash. Document IDs and shelfmarks with a number ("Pa 1235-206-6", "Bo 7-15v-4") keep their hyphens: a chain with
  *    more than one hyphen, or a number that follows a siglum, is an ID, not a range.
+ *  - `bindSpaces`: the space inside a reference that must not be broken across lines ("S. 217", "Pa 1139", "Mt 28, 1–7").
  *  - `typoPieces`: the pieces a word is set in. Brackets inside italic text are upright (an italic bracket leans into the
  *    letters next to it), the commas of a list of numbers ("1,3,4,6") get a thin space behind them, a "+" inside italic text
  *    gets some air, and an apostrophe behind a letter in italics is moved off the letter.
@@ -19,7 +20,8 @@ const RANGE = /(?<![\w\-./#%=&?])(\d+[a-z]{0,2}\.?)[-−](\d+[a-z]{0,2}\.?)(?![\
 
 export function typo(text: string): string {
   if (!text || /(?:https?:\/\/|www\.)/i.test(text)) return text;
-  const spaced = text.replace(/(?<=\S) [-−] (?=\S)/g, ' – ');
+  // three dots are one ellipsis character
+  const spaced = text.replace(/\.{3}/g, '\u2026').replace(/(?<=\S) [-−] (?=\S)/g, ' – ');
   return spaced.replace(RANGE, (m, a: string, b: string, offset: number) => {
     const before = /([^\s(]+)\s+$/.exec(spaced.slice(0, offset));
     const word = before?.[1];
@@ -27,6 +29,27 @@ export function typo(text: string): string {
     if (word && !word.endsWith('.') && /^[A-ZÄÖÜ][A-Za-zäöüÄÖÜ]{0,4}$/.test(word) && !UNITS.has(word)) return m;
     return `${a}–${b}`;
   });
+}
+
+/** Stands for a space that must not break; `layoutInlines` turns it into a plain space inside the word. */
+export const BOUND_SPACE = '\uE000';
+
+/** Abbreviations that stand in front of a number or a name and belong to it: "S. 217", "f. 102v", "Nr. 12", "vgl. Mk 16". */
+const BOUND_ABBREVIATION = /(?<![\p{L}])(?:S|Sp|Z|Nr|Bl|Taf|Tab|Abb|Anm|Fol|fol|f|ff|Bd|Kap|vgl|Vgl|cf|ca|Hs)\. (?=[\p{L}\d])/gu;
+/** A siglum or abbreviation of a book with a number: "Pa 1139", "CAO 3782", "Mt 28", "Ps 50". */
+const BOUND_SIGLUM = /(?<![\p{L}\d])[A-ZÄÖÜ][A-Za-zäöü]{1,4} (?=\d)/gu;
+
+/**
+ * Marks the spaces of a text that must stay on one line with `BOUND_SPACE`: after an abbreviation ("S. 217", "vgl. Mk"), between a
+ * siglum and its number ("Pa 1139"), between chapter and verse ("Mt 28, 1–7") and in "12. Jh". The text is not changed otherwise.
+ */
+export function bindSpaces(text: string): string {
+  if (!text || !/[ ]/.test(text)) return text;
+  return text
+    .replace(BOUND_ABBREVIATION, (m) => m.slice(0, -1) + BOUND_SPACE)
+    .replace(BOUND_SIGLUM, (m) => m.slice(0, -1) + BOUND_SPACE)
+    .replace(new RegExp(`(?<=${BOUND_SPACE}\\d+,) (?=\\d)`, 'g'), BOUND_SPACE)
+    .replace(/(?<=\d\.) (?=Jh)/g, BOUND_SPACE);
 }
 
 export interface TypoPiece { text: string; style: FontStyle; /** Space in front of the piece, in sizes (em). */ gapBefore: number }

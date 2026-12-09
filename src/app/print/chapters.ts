@@ -16,6 +16,8 @@ export interface Chapters<T> {
   labels: string[];
   /** The heading of a section that begins at an item, else null (only `arrange` makes sections). */
   sections: (string | null)[];
+  /** The unit (play) that begins at an item, else null (only `arrange` makes them, with `pdfUnitsInChapter`). */
+  units: (string | null)[];
   /** Lines "2P siehe 1P" after an item (only `arrange` makes them). */
   see: { label: string; to: string }[][];
   /** The key of the chapter of each item. */
@@ -25,7 +27,7 @@ export interface Chapters<T> {
 }
 
 /** Puts the items of one chapter in their final order and says what each is numbered. */
-export type ArrangeChapter<T> = (items: T[]) => { items: T[]; labels: string[]; sections?: (string | null)[]; see?: { label: string; to: string }[][] };
+export type ArrangeChapter<T> = (items: T[]) => { items: T[]; labels: string[]; sections?: (string | null)[]; units?: (string | null)[]; see?: { label: string; to: string }[][] };
 
 export function chapterize<T>(input: readonly T[], keyOf: (item: T) => string, arrange?: ArrangeChapter<T>): Chapters<T> {
   const order: string[] = [];
@@ -39,6 +41,7 @@ export function chapterize<T>(input: readonly T[], keyOf: (item: T) => string, a
   let items = sorted;
   let arrangedLabels: string[] | null = null;
   const arrangedSections: (string | null)[] = [];
+  const arrangedUnits: (string | null)[] = [];
   const arrangedSee: { label: string; to: string }[][] = [];
   if (arrange) {
     items = [];
@@ -50,6 +53,7 @@ export function chapterize<T>(input: readonly T[], keyOf: (item: T) => string, a
       items.push(...part.items);
       arrangedLabels.push(...part.labels);
       arrangedSections.push(...(part.sections ?? part.items.map(() => null)));
+      arrangedUnits.push(...(part.units ?? part.items.map(() => null)));
       arrangedSee.push(...(part.see ?? part.items.map(() => [])));
       from = to;
     }
@@ -68,6 +72,7 @@ export function chapterize<T>(input: readonly T[], keyOf: (item: T) => string, a
   return {
     items, chapterNo, chapterFirst, runningNo, labels: arrangedLabels ?? runningNo.map(String), count,
     sections: arrangedLabels ? arrangedSections : items.map(() => null),
+    units: arrangedLabels ? arrangedUnits : items.map(() => null),
     see: arrangedLabels ? arrangedSee : items.map(() => []),
     keys: items.map((it) => keys.get(it)!),
   };

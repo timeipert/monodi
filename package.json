@@ -62,6 +62,7 @@
     "localforage": "^1.10.0",
     "lodash": "^4.17.21",
     "parsimmon": "^1.18.1",
+    "qrcode-generator": "^2.0.4",
     "rxjs": "^7.8.0",
     "svg2pdf.js": "^2.7.0",
     "tslib": "^2.5.0",

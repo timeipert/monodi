@@ -27,7 +27,7 @@ describe('chapterize', () => {
   });
 
   it('handles an empty list and does not change the input', () => {
-    expect(chapterize([], byMs)).toEqual({ items: [], chapterNo: [], chapterFirst: [], runningNo: [], labels: [], sections: [], see: [], keys: [], count: 0 });
+    expect(chapterize([], byMs)).toEqual({ items: [], chapterNo: [], chapterFirst: [], runningNo: [], labels: [], sections: [], units: [], see: [], keys: [], count: 0 });
     const input = [doc('B', 'b'), doc('A', 'a'), doc('B', 'b2')];
     chapterize(input, byMs);
     expect(input.map((d) => d.id)).toEqual(['b', 'a', 'b2']);

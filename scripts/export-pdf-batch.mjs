@@ -13,7 +13,7 @@
 // Job:    --job is a JSON file that says how to print (title, cover, settings, dialog options, order of the documents); the
 //         keys are explained at `VolumeJob` in scripts/lib/pdf-batch-entry.ts. Without it: the dialog defaults for several
 //         documents, documents sorted by source and dokumenten_id.
-// Output: the PDF, and next to it `<name>.report.json` (pages, documents, front pages, contents lines, problems, hiddenNotes: notes left out of the print).
+// Output: the PDF, and next to it `<name>.report.json` (pages, documents, front pages, contents lines, problems, hiddenNotes: notes left out of the print, pageReferences: page references of the text parts that were resolved or not found, documentPages: the printed start page of every document, for registers across volumes).
 import { build } from 'esbuild';
 import JSZip from 'jszip';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -87,7 +87,7 @@ try {
     mkdirSync(dirname(resolve(outPath)), { recursive: true });
     writeFileSync(outPath, result.pdf);
     const report = { documents: result.documents, pages: result.pages, frontPages: result.frontPages ?? 0, seconds: Math.round((Date.now() - started) / 1000),
-      bytes: result.pdf.length, problems: result.notationProblems ?? [], outline: result.outline ?? [], hiddenNotes: result.hiddenNotes ?? [] };
+      bytes: result.pdf.length, problems: result.notationProblems ?? [], outline: result.outline ?? [], hiddenNotes: result.hiddenNotes ?? [], pageReferences: result.pageReferences ?? { resolved: 0, missing: [] }, documentPages: result.documentPages ?? [], justification: result.justification ?? null, qrCodes: result.qrCodes ?? 0, qrSkipped: result.qrSkipped ?? 0, qrSkippedDocuments: result.qrSkippedDocuments ?? [], chapterQrCodes: result.chapterQrCodes ?? 0, chapterQrSkipped: result.chapterQrSkipped ?? 0, chapterQrSkippedChapters: result.chapterQrSkippedChapters ?? [] };
     writeFileSync(outPath.replace(/\.pdf$/, '.report.json'), JSON.stringify(report, null, 1));
     say(`PDF: ${report.documents} documents, ${report.pages} pages, ${(report.bytes / 1e6).toFixed(1)} MB, ${report.seconds} s -> ${outPath}`);
   }

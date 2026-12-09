@@ -21,6 +21,8 @@ export interface Arranged<T> {
   labels: string[];
   /** The heading of the section that begins at an item (the related documents behind the others), else null. */
   sections: (string | null)[];
+  /** With `pdfUnitsInChapter`: the unit (the play) that begins at an item, else null. The numbers start again at 1 in each unit. */
+  units: (string | null)[];
   /** Lines "2P siehe 1P" that follow an item. */
   see: SeeNote[][];
 }
@@ -45,7 +47,9 @@ function suffixOf(t: RelationType): string {
  * The chapter of each document: a unit is a chapter of its own (a document that a document of the unit names as its
  * related document goes with it), everything else is a chapter by its manuscript. Chapters keep the order of first appearance.
  */
-export function chapterKeyFn<T>(items: readonly T[], docOf: (item: T) => Document, sourceKeyOf: (item: T) => string, settings?: { relationFields?: Partial<RelationFieldMap> } | null): (item: T) => string {
+export function chapterKeyFn<T>(items: readonly T[], docOf: (item: T) => Document, sourceKeyOf: (item: T) => string, settings?: { relationFields?: Partial<RelationFieldMap>; pdfUnitsInChapter?: boolean } | null): (item: T) => string {
+  // `pdfUnitsInChapter`: a unit (a play) is a part of its manuscript's chapter, not a chapter of its own
+  if (settings?.pdfUnitsInChapter) return sourceKeyOf;
   const F = relationFields(settings);
   const byId = new Map<string, T[]>();
   for (const it of items) {
@@ -68,7 +72,7 @@ export function chapterKeyFn<T>(items: readonly T[], docOf: (item: T) => Documen
 }
 
 export function arrangeChapter<T>(
-  items: readonly T[], docOf: (item: T) => Document, settings?: { relationTypes?: RelationType[]; relationFields?: Partial<RelationFieldMap> } | null, relatedAt: RelatedAt = 'block',
+  items: readonly T[], docOf: (item: T) => Document, settings?: { relationTypes?: RelationType[]; relationFields?: Partial<RelationFieldMap>; pdfUnitsInChapter?: boolean } | null, relatedAt: RelatedAt = 'block',
 ): Arranged<T> {
   const types = relationTypes(settings);
   const F = relationFields(settings);
@@ -178,9 +182,18 @@ export function arrangeChapter<T>(
 
   // ── numbers, sections, lines ──
   const labels = new Map<T, string>();
+  const unitAt = new Map<T, string>();
+  const unitsInChapter = !!settings?.pdfUnitsInChapter;
   let n = 0;
+  let lastUnit = '';
   for (const it of out) {
     const parent = parentOf.get(it);
+    const unit = unitOf(it);
+    if (unitsInChapter && unit !== lastUnit) {
+      lastUnit = unit;
+      n = 0;                                   // the passages of each play are numbered from 1
+      if (unit) unitAt.set(it, unit);
+    }
     labels.set(it, parent ? labels.get(parent)! + suffixOf(typeFor.get(it)!) : String(++n));
   }
   let lastHeading: string | null = null;
@@ -199,6 +212,7 @@ export function arrangeChapter<T>(
     items: out,
     labels: out.map((it) => labels.get(it)!),
     sections: out.map((it) => sectionAt.get(it) ?? null),
+    units: out.map((it) => unitAt.get(it) ?? null),
     see: out.map((it) => (after.get(it) ?? []).map(noteOf)),
   };
 }

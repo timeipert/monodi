@@ -32,7 +32,8 @@ function findClose(s: string, mark: string, from: number): number {
   for (let j = from; j <= s.length - mark.length; j++) {
     if (s[j] === '\\') { j++; continue; }
     if (!s.startsWith(mark, j) || j === from || /\s/.test(s[j - 1])) continue;
-    if (mark.length === 1 && (s[j + 1] === c || s[j - 1] === c)) continue;
+    // a lone `*` next to another `*` is part of `**`, unless that neighbour is escaped (`*Kyrie\**`: italic text that ends in an asterisk)
+    if (mark.length === 1 && (s[j + 1] === c || (s[j - 1] === c && s[j - 2] !== '\\'))) continue;
     if (c === '_' && /[\p{L}\p{N}]/u.test(s[j + mark.length] ?? '')) continue;   // snake_case stays
     return j;
   }

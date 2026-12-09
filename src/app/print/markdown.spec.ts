@@ -1,5 +1,5 @@
 import { joinImageDefs, markdownToHtml, nextImageId, parseInline, parseMarkdown, safeHref, splitImageDefs } from './markdown';
-import { SUP_SIZE, layoutInlines } from './markdown-layout';
+import { SPACE_SHRINK, SUP_SIZE, layoutInlines, lineWidth } from './markdown-layout';
 import { hyphenateWord, loadHyphenation } from './hyphenate';
 
 describe('markdown', () => {
@@ -34,6 +34,13 @@ describe('markdown', () => {
     const i = parseInline('***both*** \\*plain\\*');
     expect(i[0]).toEqual(jasmine.objectContaining({ t: 'both', bold: true, italic: true }));
     expect(i.map((x) => x.t).join('')).toBe('both *plain*');
+  });
+
+  it('closes italic text that ends in an escaped asterisk', () => {
+    const i = parseInline('*Kyrie eleyson\\** 12');
+    expect(i[0]).toEqual(jasmine.objectContaining({ t: 'Kyrie eleyson*', italic: true }));
+    expect(i.map((x) => x.t).join('')).toBe('Kyrie eleyson* 12');
+    expect(parseInline('**bold**').map((x) => x.t).join('')).toBe('bold');
   });
 
   it('parses headings, paragraphs, quotes, rules and code', () => {
@@ -272,6 +279,50 @@ describe('markdown layout', () => {
     const hy = (w: string) => (w === 'Abend' ? ['A', 'bend'] : null);
     const lines = layoutInlines(parseInline('aaaa Abend'), 10, 40, measure, { hyphenate: hy });
     expect(lines.map((l) => l.map((p) => p.text).join(' '))).toEqual(['aaaa', 'Abend']);
+  });
+
+  describe('justified text (opts.justify)', () => {
+    const text = (lines: ReturnType<typeof layoutInlines>) => lines.map((l) => l.map((p) => p.text).join(' '));
+
+    it('leaves text alone that is not justified: the first-fit lines stay as they are', () => {
+      const para = 'xxxxxx xxx xx xxx xxx xxx xxxx xxxxxxxxx';
+      expect(text(layoutInlines(parseInline(para), 10, 100, measure))).toEqual(['xxxxxx xxx xx xxx', 'xxx xxx xxxx', 'xxxxxxxxx']);
+    });
+
+    it('chooses the breaks of the whole paragraph, with spaces that shrink, instead of leaving a short line', () => {
+      const para = 'xxxxxx xxx xx xxx xxx xxx xxxx xxxxxxxxx';
+      const lines = layoutInlines(parseInline(para), 10, 100, measure, { justify: true });
+      expect(text(lines)).toEqual(['xxxxxx xxx xx xxx xxx', 'xxx xxxx xxxxxxxxx']);
+      // the first line is 105 wide, 5 over the column: four gaps of 1.25 close it up, within the allowance
+      expect(lineWidth(lines[0])).toBe(105);
+      expect((lineWidth(lines[0]) - 100) / 4).toBeLessThanOrEqual(5 * SPACE_SHRINK);
+    });
+
+    it('keeps every word, and no line is wider than the column by more than its spaces can take up', () => {
+      const para = Array.from({ length: 60 }, (_, i) => 'x'.repeat(2 + ((i * 7) % 9))).join(' ');
+      const lines = layoutInlines(parseInline(para), 10, 140, measure, { justify: true });
+      expect(text(lines).join(' ').split(' ')).toEqual(para.split(' '));
+      for (const l of lines) expect(lineWidth(l) - 140).toBeLessThanOrEqual((l.length - 1) * 5 * SPACE_SHRINK + 1e-9);
+    });
+
+    it('cuts a word at the place the breaker chooses, with a hyphen, and keeps its letters', () => {
+      const hy = (w: string) => (w === 'Handschrift' ? ['Hand', 'schrift'] : null);
+      const lines = layoutInlines(parseInline('aaaa Handschrift'), 10, 60, measure, { hyphenate: hy, justify: true });
+      expect(text(lines)).toEqual(['aaaa Hand-', 'schrift']);
+      expect(lines[1][0].x).toBe(0);
+    });
+
+    it('starts the next line after a hard line break and gives the first line its own width', () => {
+      const lines = layoutInlines(parseInline('aaaa bbbb  \ncccc dddd'), 10, 100, measure, { justify: true, firstW: 50 });
+      expect(text(lines)).toEqual(['aaaa bbbb', 'cccc dddd']);
+    });
+
+    it('falls back to the first-fit lines where a word cannot be cut and is wider than the column', () => {
+      const lines = layoutInlines(parseInline('ab abcdefghijkl'), 10, 25, measure, { justify: true });
+      expect(lines.map((l) => l.map((p) => p.text).join('')).join('')).toBe('ababcdefghijkl');   // every letter is kept
+      expect(lines.length).toBeGreaterThan(1);
+      for (const l of lines) expect(lineWidth(l)).toBeLessThanOrEqual(25);
+    });
   });
 });
 
