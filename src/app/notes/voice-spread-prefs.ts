@@ -1,4 +1,5 @@
 import { Subject } from 'rxjs';
+import { safeStorage } from '../safe-storage';
 
 /**
  * Whether the notes of aligned neumes of several voices are spread over the same width (see `VoiceLayoutOptions.spreadVoices` in
@@ -14,13 +15,13 @@ let current: boolean | undefined;
 
 export function getSpreadVoices(): boolean {
   if (current === undefined) {
-    try { current = localStorage.getItem(KEY) === '1'; } catch { current = false; /* storage unavailable: default */ }
+    current = safeStorage.get(KEY) === '1';   // storage unavailable: the default, off
   }
   return current;
 }
 
 export function setSpreadVoices(value: boolean): void {
   current = value;
-  try { localStorage.setItem(KEY, value ? '1' : '0'); } catch { /* the choice then lasts until the page is closed */ }
+  safeStorage.set(KEY, value ? '1' : '0');   // when it fails, the choice lasts until the page is closed
   voiceSpreadChanges$.next();
 }

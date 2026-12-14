@@ -1,5 +1,6 @@
 import { Output, EventEmitter, SimpleChanges, Input, OnChanges, Component, OnInit } from '@angular/core';
 import { compareNatural } from '../../utils';
+import { safeStorage } from '../safe-storage';
 
 @Component({
     selector: 'app-smart-table',
@@ -90,18 +91,18 @@ export class SmartTableComponent<T> implements OnInit, OnChanges {
     if (this.isStateLoaded) return;
     if (this.storageKey) {
       try {
-        const savedSize = localStorage.getItem(`${this.storageKey}_page_size`) || localStorage.getItem(this.storageKey);
+        const savedSize = safeStorage.get(`${this.storageKey}_page_size`) || safeStorage.get(this.storageKey);
         if (savedSize) {
           const parsed = parseInt(savedSize, 10);
           if (!isNaN(parsed) && parsed > 0) {
             this.pageSize = parsed;
           }
         }
-        const savedField = localStorage.getItem(`${this.storageKey}_sort_field`);
+        const savedField = safeStorage.get(`${this.storageKey}_sort_field`);
         if (savedField) {
           this.sortFieldName = savedField;
         }
-        const savedDesc = localStorage.getItem(`${this.storageKey}_sort_desc`);
+        const savedDesc = safeStorage.get(`${this.storageKey}_sort_desc`);
         if (savedDesc !== null) {
           this.sortDescending = savedDesc === 'true';
         }
@@ -138,11 +139,11 @@ export class SmartTableComponent<T> implements OnInit, OnChanges {
     if (!this.storageKey) return;
     try {
       if (this.sortFieldName !== undefined) {
-        localStorage.setItem(`${this.storageKey}_sort_field`, this.sortFieldName);
-        localStorage.setItem(`${this.storageKey}_sort_desc`, String(this.sortDescending));
+        safeStorage.set(`${this.storageKey}_sort_field`, this.sortFieldName);
+        safeStorage.set(`${this.storageKey}_sort_desc`, String(this.sortDescending));
       } else {
-        localStorage.removeItem(`${this.storageKey}_sort_field`);
-        localStorage.removeItem(`${this.storageKey}_sort_desc`);
+        safeStorage.remove(`${this.storageKey}_sort_field`);
+        safeStorage.remove(`${this.storageKey}_sort_desc`);
       }
     } catch (e) {
       // Storage access error fallback
@@ -255,7 +256,7 @@ export class SmartTableComponent<T> implements OnInit, OnChanges {
     this.pageSize = size;
     if (this.storageKey) {
       try {
-        localStorage.setItem(this.storageKey, size.toString());
+        safeStorage.set(this.storageKey, size.toString());
       } catch (e) {
         // Storage access error fallback
       }

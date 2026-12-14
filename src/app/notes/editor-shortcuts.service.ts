@@ -62,14 +62,7 @@ export class EditorShortcutsService {
   shortcuts$ = this.shortcutsSubject.asObservable();
 
   loadShortcuts(): ShortcutConfig {
-    if (typeof localStorage === 'undefined') return { ...DEFAULT_SHORTCUTS };
-    try {
-      const stored = localStorage.getItem(this.STORAGE_KEY);
-      if (stored) {
-        return { ...DEFAULT_SHORTCUTS, ...JSON.parse(stored) };
-      }
-    } catch (e) {}
-    return { ...DEFAULT_SHORTCUTS };
+    return { ...DEFAULT_SHORTCUTS, ...safeStorage.getJson<Partial<ShortcutConfig>>(this.STORAGE_KEY, {}) };
   }
 
   getShortcuts(): ShortcutConfig {

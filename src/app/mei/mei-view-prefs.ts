@@ -14,6 +14,7 @@ export interface MeiViewPrefs {
 }
 
 import { Subject } from 'rxjs';
+import { safeStorage } from '../safe-storage';
 
 /** Emits after a choice changed; the staff editors (OnPush) redraw their markers on it. */
 export const meiViewChanges$ = new Subject<void>();
@@ -27,7 +28,7 @@ export function getMeiViewPrefs(): MeiViewPrefs {
   if (!current) {
     current = { ...DEFAULTS };
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+      const raw = JSON.parse(safeStorage.get(KEY) ?? '{}');
       if (typeof raw.showGenerated === 'boolean') current.showGenerated = raw.showGenerated;
       if (typeof raw.markInStaff === 'boolean') current.markInStaff = raw.markInStaff;
       if (raw.view === 'note' || raw.view === 'overview') current.view = raw.view;
@@ -43,7 +44,7 @@ export function resetMeiViewPrefsCache(): void { current = undefined; }
 export function setMeiViewPrefs(change: Partial<MeiViewPrefs>): void {
   current = { ...getMeiViewPrefs(), ...change };
   meiViewChanges$.next();
-  try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* the choice then lasts until the page is closed */ }
+  safeStorage.setJson(KEY, current);   // when it fails, the choice lasts until the page is closed
 }
 
 /**

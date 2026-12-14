@@ -132,7 +132,7 @@ export class SourceComponent implements OnInit, HasChanges {
 
   loadDocCols() {
     try {
-      const saved = localStorage.getItem(DOC_COLS_KEY);
+      const saved = safeStorage.get(DOC_COLS_KEY);
       if (saved) {
         const parsed: DocColDef[] = JSON.parse(saved);
         this.docCols = DEFAULT_DOC_COLS.map(def => {

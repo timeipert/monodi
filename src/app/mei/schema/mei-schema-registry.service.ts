@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { MeiSchemaCatalog, MeiSchemaExtension, subsetCatalog, withExtensions } from '@monodi/core/mei';
 import { rngTextToCatalog } from './rng-to-catalog';
+import { safeStorage } from '../../safe-storage';
 
 export const BUNDLED_ALL_ID = 'mei-5.0-all';
 export const BUNDLED_NEUMES_ID = 'mei-5.0-neumes-view';
@@ -125,7 +126,7 @@ export class MeiSchemaRegistry {
 
   private restoreUserCatalogs(): void {
     try {
-      const raw = localStorage.getItem(USER_STORAGE_KEY);
+      const raw = safeStorage.get(USER_STORAGE_KEY);
       if (!raw) return;
       for (const c of JSON.parse(raw) as MeiSchemaCatalog[]) {
         if (c?.format === 1 && c.id) this.catalogs.set(c.id, { ...c, origin: 'user' });
@@ -136,7 +137,7 @@ export class MeiSchemaRegistry {
   private persistUserCatalogs(): void {
     try {
       const users = [...this.catalogs.values()].filter(c => c.origin === 'user');
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(users));
+      safeStorage.set(USER_STORAGE_KEY, JSON.stringify(users));
     } catch { /* quota exceeded or storage unavailable: the schema stays available until the page is closed */ }
   }
 }

@@ -976,7 +976,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
       const timestamp = new Date().toLocaleString();
       this.lastComputedTime = timestamp;
       this.statsComputed = true;
-      localStorage.setItem('monodi_cached_workspace_stats', JSON.stringify({
+      safeStorage.set('monodi_cached_workspace_stats', JSON.stringify({
         stats: this.workspaceStats,
         timestamp
       }));
@@ -1060,9 +1060,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.busyAction = 'reset-cols';
     try {
       // Known UI-pref keys used elsewhere in the app
-      localStorage.removeItem('monodi_source_cols');
-      localStorage.removeItem('monodi_doc_cols');
-      localStorage.removeItem('monodi_comment_help_dismissed');
+      safeStorage.remove('monodi_source_cols');
+      safeStorage.remove('monodi_doc_cols');
+      safeStorage.remove('monodi_comment_help_dismissed');
       this.statusLine.success('Column visibility & UI hints reset.', 'UI preferences cleared');
     } finally {
       this.busyAction = '';
@@ -1146,8 +1146,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
       await NotesStore.removeMany(noteIds);
       // Sources survive, now empty — a push needs to pick that up.
       await PushCache.invalidateAll();
-      localStorage.removeItem('monodi_cached_pattern_stats');
-      localStorage.removeItem('monodi_pattern_params');
+      safeStorage.remove('monodi_cached_pattern_stats');
+      safeStorage.remove('monodi_pattern_params');
       await localforage.removeItem('monodi_cached_pattern_stats'); // IndexedDB copy
       await AnalysisStore.deleteAll(); // saved analyses refer to the documents that are gone
       this.statusLine.success('All documents and notes deleted. Sources kept.', 'Documents wiped');
@@ -1204,12 +1204,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
       this.api.invalidateCache();
       await PushCache.markDeleted(previousSourceIds);
       await localforage.removeItem('monodi_settings');
-      localStorage.removeItem('monodi_source_cols');
-      localStorage.removeItem('monodi_doc_cols');
-      localStorage.removeItem('monodi_comment_help_dismissed');
-      localStorage.removeItem('monodi_cached_workspace_stats');
-      localStorage.removeItem('monodi_cached_pattern_stats');
-      localStorage.removeItem('monodi_pattern_params');
+      safeStorage.remove('monodi_source_cols');
+      safeStorage.remove('monodi_doc_cols');
+      safeStorage.remove('monodi_comment_help_dismissed');
+      safeStorage.remove('monodi_cached_workspace_stats');
+      safeStorage.remove('monodi_cached_pattern_stats');
+      safeStorage.remove('monodi_pattern_params');
       await localforage.removeItem('monodi_cached_pattern_stats'); // IndexedDB copy
       await AnalysisStore.deleteAll();
       this.statsComputed = false;

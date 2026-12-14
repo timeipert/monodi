@@ -9,6 +9,7 @@ import { debounceTime } from 'rxjs/operators';
 import * as localforage from 'localforage';
 import { IdSelection } from '../selection/selection-set';
 import { PageTitleService } from '../page-title.service';
+import { safeStorage } from '../safe-storage';
 
 export interface Occurence {
   patternId: string;
@@ -187,10 +188,10 @@ export class StatsComponent implements OnInit, OnDestroy {
       // manage to write (small corpora). Then drop it so we don't read it
       // again — IndexedDB is the source of truth from now on.
       if (!parsed) {
-        const legacy = localStorage.getItem('monodi_cached_pattern_stats');
+        const legacy = safeStorage.get('monodi_cached_pattern_stats');
         if (legacy) {
           try { parsed = JSON.parse(legacy); } catch { parsed = null; }
-          localStorage.removeItem('monodi_cached_pattern_stats');
+          safeStorage.remove('monodi_cached_pattern_stats');
         }
       }
     } catch (e) {

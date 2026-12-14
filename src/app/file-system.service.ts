@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import * as localforage from 'localforage';
 import { downloadBlob } from './download';
+import { safeStorage } from './safe-storage';
 
 export interface FilePickerTypeOption {
   description?: string;
@@ -251,8 +252,8 @@ export class FileSystemService {
       const success = await this.saveToHandle(handle, content);
       if (success) {
         const now = new Date().toLocaleTimeString();
-        localStorage.setItem('monodi_os_backup_time', now);
-        const name = localStorage.getItem('monodi_os_backup_name') || handle.name || 'OS file';
+        safeStorage.set('monodi_os_backup_time', now);
+        const name = safeStorage.get('monodi_os_backup_name') || handle.name || 'OS file';
         return { synced: true, filename: name };
       } else {
         return { synced: false, error: 'Permission required or write access not granted' };

@@ -47,6 +47,7 @@ import { NoteFlagDef, getNoteFlagDefs } from '@monodi/core/document';
 import { buildAnnotationIndex, AnnotationTarget } from '@monodi/core/mei';
 import { SearchReplaceService, SearchMatch, SearchReplaceOptions } from './search-replace.service';
 import { downloadBlob } from '../download';
+import { safeStorage } from '../safe-storage';
 
 @Component({
     selector: 'app-document',
@@ -352,16 +353,10 @@ export class DocumentComponent implements OnInit, DoCheck {
   activeSidebarOriginal: VM.ZeileContainer | null = null;
 
   /** Whether the inspector is open. The choice is kept per browser, so a person who works on the score alone only closes it once. */
-  sidebarVisible: boolean = (() => {
-    try { return localStorage.getItem('monodi_inspector_visible') !== '0'; }
-    catch { return true; }
-  })();
+  sidebarVisible: boolean = safeStorage.get('monodi_inspector_visible') !== '0';
 
   /** Whether the note code stays visible under every syllable. Off: only on the selected or hovered syllable. */
-  showNoteCodes: boolean = (() => {
-    try { return localStorage.getItem('monodi_show_note_codes') === '1'; }
-    catch { return false; }
-  })();
+  showNoteCodes: boolean = safeStorage.get('monodi_show_note_codes') === '1';
 
 
   /** Time of the last save that worked, and whether the last attempt failed; both feed the status bar. */
@@ -388,7 +383,7 @@ export class DocumentComponent implements OnInit, DoCheck {
 
   setInspectorVisible(visible: boolean): void {
     this.sidebarVisible = visible;
-    try { localStorage.setItem('monodi_inspector_visible', visible ? '1' : '0'); } catch { /* the choice then lasts for this page only */ }
+    safeStorage.set('monodi_inspector_visible', visible ? '1' : '0');   // when it fails, the choice lasts for this page only
   }
 
   get spreadVoices(): boolean { return getSpreadVoices(); }
@@ -396,24 +391,21 @@ export class DocumentComponent implements OnInit, DoCheck {
 
   toggleNoteCodes(): void {
     this.showNoteCodes = !this.showNoteCodes;
-    try { localStorage.setItem('monodi_show_note_codes', this.showNoteCodes ? '1' : '0'); } catch { /* the choice then lasts for this page only */ }
+    safeStorage.set('monodi_show_note_codes', this.showNoteCodes ? '1' : '0');   // when it fails, the choice lasts for this page only
   }
 
   /** Whether the inline "How to add a comment" help card is collapsed.
    *  Persisted in localStorage so a user only sees the verbose card once. */
-  commentHelpDismissed: boolean = (() => {
-    try { return localStorage.getItem('monodi_comment_help_dismissed') === '1'; }
-    catch { return false; }
-  })();
+  commentHelpDismissed: boolean = safeStorage.get('monodi_comment_help_dismissed') === '1';
 
   dismissCommentHelp(): void {
     this.commentHelpDismissed = true;
-    try { localStorage.setItem('monodi_comment_help_dismissed', '1'); } catch {}
+    safeStorage.set('monodi_comment_help_dismissed', '1');
   }
 
   reopenCommentHelp(): void {
     this.commentHelpDismissed = false;
-    try { localStorage.removeItem('monodi_comment_help_dismissed'); } catch {}
+    safeStorage.remove('monodi_comment_help_dismissed');
   }
 
   // ── IIIF split-screen two-way connection ──────────────────────────────────
@@ -1139,7 +1131,7 @@ export class DocumentComponent implements OnInit, DoCheck {
 
   private rememberPdfExportOptions(): void {
     try {
-      localStorage.setItem('monodi_pdf_export_options', JSON.stringify({
+      safeStorage.set('monodi_pdf_export_options', JSON.stringify({
         titlePage: this.printTitlePage, metadata: this.printIncludeMetadata, apparatus: this.printApparatus,
       }));
     } catch { /* storage unavailable */ }
@@ -1523,7 +1515,7 @@ export class DocumentComponent implements OnInit, DoCheck {
                 'Editing'
               );
               try {
-                const recentDocsRaw = localStorage.getItem('monodi_recent_documents');
+                const recentDocsRaw = safeStorage.get('monodi_recent_documents');
                 let recentDocs: any[] = recentDocsRaw ? JSON.parse(recentDocsRaw) : [];
                 recentDocs = recentDocs.filter((d: any) => d.id !== res.document.id);
                 recentDocs.unshift({
@@ -1534,7 +1526,7 @@ export class DocumentComponent implements OnInit, DoCheck {
                   timestamp: new Date().toISOString()
                 });
                 recentDocs = recentDocs.slice(0, 8);
-                localStorage.setItem('monodi_recent_documents', JSON.stringify(recentDocs));
+                safeStorage.set('monodi_recent_documents', JSON.stringify(recentDocs));
               } catch (recentErr) {
                 console.warn('Failed to save recent document:', recentErr);
               }

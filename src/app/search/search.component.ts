@@ -716,7 +716,7 @@ export class SearchComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   private loadFromStorage<T>(key: string, defaults: ColDef<T>[]): ColDef<T>[] {
     try {
-      const saved = localStorage.getItem(key);
+      const saved = safeStorage.get(key);
       if (saved) {
         const parsed: ColDef<T>[] = JSON.parse(saved);
         return defaults.map(def => {

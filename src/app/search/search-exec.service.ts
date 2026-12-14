@@ -13,6 +13,7 @@ import {
   toContour,
   toIntervals
 } from './pattern-algo';
+import { safeStorage } from '../safe-storage';
 
 export interface TextSnippet {
   before: string;
@@ -1098,7 +1099,7 @@ export class SearchExecService {
       if (!staticCachePopulated) {
         let savedParams: any = null;
         try {
-          const raw = localStorage.getItem('monodi_pattern_params');
+          const raw = safeStorage.get('monodi_pattern_params');
           if (raw) savedParams = JSON.parse(raw);
         } catch { /* ignore */ }
 

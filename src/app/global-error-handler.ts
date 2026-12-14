@@ -1,5 +1,6 @@
 import { ErrorHandler, Injectable, Injector } from '@angular/core';
 import { StatusLineService } from './status-line.service';
+import { safeStorage } from './safe-storage';
 
 @Injectable()
 export class GlobalErrorHandler implements ErrorHandler {
@@ -21,7 +22,7 @@ export class GlobalErrorHandler implements ErrorHandler {
     }
 
     try {
-      const logStr = localStorage.getItem('monodi_error_log');
+      const logStr = safeStorage.get('monodi_error_log');
       const log = logStr ? JSON.parse(logStr) : [];
       if (Array.isArray(log)) {
         log.push({
@@ -32,7 +33,7 @@ export class GlobalErrorHandler implements ErrorHandler {
         if (log.length > 50) {
           log.splice(0, log.length - 50);
         }
-        localStorage.setItem('monodi_error_log', JSON.stringify(log));
+        safeStorage.set('monodi_error_log', JSON.stringify(log));
       }
     } catch (e) {
       // ignore storage error to ensure error handling never throws

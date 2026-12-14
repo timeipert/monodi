@@ -14,6 +14,7 @@ import {
   toContour,
   toIntervals
 } from './pattern-algo';
+import { safeStorage } from '../safe-storage';
 
 export interface TimelineDocOccurrence {
   groupId: number;
@@ -353,9 +354,9 @@ export class PatternAnalysisService {
         savedAt: new Date().toISOString(),
       };
       if (this.showPatternAnalysis && this.patternGroups.length > 0) {
-        localStorage.setItem('monodi_pattern_params', JSON.stringify(params));
+        if (!safeStorage.setJson('monodi_pattern_params', params)) console.warn('Failed to save pattern params to localStorage.');
       } else if (!this.showPatternAnalysis) {
-        localStorage.removeItem('monodi_pattern_params');
+        safeStorage.remove('monodi_pattern_params');
       }
     } catch (e) {
       console.warn('Failed to save pattern params to localStorage:', e);
