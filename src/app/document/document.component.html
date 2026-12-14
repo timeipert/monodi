@@ -208,42 +208,42 @@
                     @for (s of meiSources; track s.key) { <span class="mei-legend-item" [title]="s.title"><span class="mei-dot" [attr.data-src]="s.key"></span>{{s.label}}</span> }
                   </div>
 
-                  @if (meiLensSpec) {
-                    @let places = meiLensPlaces;
+                  @if (lens.spec) {
+                    @let places = lens.places;
                     <div class="mei-lens" role="region" aria-label="Highlighted places">
                       <div class="mei-lens-head">
                         <i class="bi bi-highlighter mei-lens-icon" aria-hidden="true"></i>
-                        <code class="mei-lens-label" [title]="meiLensLabel">{{meiLensLabel}}</code>
-                        <span class="mei-lens-pos" aria-live="polite">{{meiLensIndex >= 0 ? meiLensIndex + 1 : '–'}} / {{places.length}}</span>
+                        <code class="mei-lens-label" [title]="lens.label">{{lens.label}}</code>
+                        <span class="mei-lens-pos" aria-live="polite">{{lens.index >= 0 ? lens.index + 1 : '–'}} / {{places.length}}</span>
                         <span class="btn-group btn-group-sm">
-                          <button type="button" class="btn btn-outline-secondary py-0 px-1" (click)="stepMeiLens(-1)" [disabled]="places.length === 0" title="Previous place (Shift+F3)" aria-label="Previous place"><i class="bi bi-chevron-left"></i></button>
-                          <button type="button" class="btn btn-outline-secondary py-0 px-1" (click)="stepMeiLens(1)" [disabled]="places.length === 0" title="Next place (F3)" aria-label="Next place"><i class="bi bi-chevron-right"></i></button>
-                          <button type="button" class="btn btn-outline-secondary py-0 px-1" [class.active]="meiLensListOpen" (click)="meiLensListOpen = !meiLensListOpen" [disabled]="places.length === 0" title="List the places" aria-label="List the places"><i class="bi bi-list-ul"></i></button>
+                          <button type="button" class="btn btn-outline-secondary py-0 px-1" (click)="lens.step(-1)" [disabled]="places.length === 0" title="Previous place (Shift+F3)" aria-label="Previous place"><i class="bi bi-chevron-left"></i></button>
+                          <button type="button" class="btn btn-outline-secondary py-0 px-1" (click)="lens.step(1)" [disabled]="places.length === 0" title="Next place (F3)" aria-label="Next place"><i class="bi bi-chevron-right"></i></button>
+                          <button type="button" class="btn btn-outline-secondary py-0 px-1" [class.active]="lens.listOpen" (click)="lens.listOpen = !lens.listOpen" [disabled]="places.length === 0" title="List the places" aria-label="List the places"><i class="bi bi-list-ul"></i></button>
                         </span>
-                        <button type="button" class="btn-close mei-lens-close" (click)="clearMeiLens()" title="Stop highlighting" aria-label="Stop highlighting"></button>
+                        <button type="button" class="btn-close mei-lens-close" (click)="lens.clear()" title="Stop highlighting" aria-label="Stop highlighting"></button>
                       </div>
                       @if (places.length === 0) {
                         <div class="mei-lens-empty">No place in this document.</div>
                       }
-                      @if (meiLensHandPlaces.length > 0) {
+                      @if (lens.handPlaces.length > 0) {
                         <div class="mei-lens-actions">
-                          <span><span class="mei-dot" data-src="hand"></span>{{meiLensHandPlaces.length}} set by hand</span>
-                          @if (meiLensFlag; as f) {
-                            <button type="button" class="btn btn-sm mei-flag-btn py-0" (click)="replaceMeiLensByFlag()" [title]="'Remove the value set by hand and set the flag ' + f.key + ' (' + f.label + ') instead; the export writes the same. One undo step.'">
+                          <span><span class="mei-dot" data-src="hand"></span>{{lens.handPlaces.length}} set by hand</span>
+                          @if (lens.flag; as f) {
+                            <button type="button" class="btn btn-sm mei-flag-btn py-0" (click)="lens.replaceByFlag()" [title]="'Remove the value set by hand and set the flag ' + f.key + ' (' + f.label + ') instead; the export writes the same. One undo step.'">
                               Use flag <span class="mei-flag-key">{{f.key}}</span> {{f.label}}
                             </button>
                           }
-                          <button type="button" class="btn btn-sm btn-outline-danger py-0" (click)="removeMeiLensHandValues()" title="Remove the value from every place where it is set by hand. One undo step.">Remove</button>
+                          <button type="button" class="btn btn-sm btn-outline-danger py-0" (click)="lens.removeHandValues()" title="Remove the value from every place where it is set by hand. One undo step.">Remove</button>
                         </div>
                       }
-                      @if (meiLensListOpen && places.length > 0) {
+                      @if (lens.listOpen && places.length > 0) {
                         <ol class="mei-lens-list">
                           @for (p of places.slice(0, 300); track p.target + p.anchor; let i = $index) {
                             <li>
-                              <button type="button" class="mei-place" [class.current]="i === meiLensIndex" (click)="goToMeiLensPlace(i)" [title]="'Go to ' + p.label">
+                              <button type="button" class="mei-place" [class.current]="i === lens.index" (click)="lens.goTo(i)" [title]="'Go to ' + p.label">
                                 <span class="mei-place-n">{{i + 1}}</span>
                                 <span class="mei-place-where">{{p.label}} <span class="text-muted">in “{{p.syllableText || '(no text)'}}”</span></span>
-                                @if (meiLensSourceAt(p); as src) { <span class="mei-dot" [attr.data-src]="src" [title]="src"></span> }
+                                @if (lens.sourceAt(p); as src) { <span class="mei-dot" [attr.data-src]="src" [title]="src"></span> }
                               </button>
                             </li>
                           }
@@ -257,17 +257,17 @@
                     <div class="mei-ov">
                       <div class="mei-ov-filter">
                         <input type="search" class="form-control form-control-sm" placeholder="Filter: tilt, virga, s …" aria-label="Filter attributes and flags"
-                          [ngModel]="meiOverviewQuery" (ngModelChange)="setMeiOverviewQuery($event)">
+                          [ngModel]="lens.query" (ngModelChange)="lens.setQuery($event)">
                         <div class="mei-src-chips" role="group" aria-label="Sources shown">
                           @for (s of meiSources; track s.key) {
-                            <button type="button" class="mei-src-chip" [class.on]="meiOverviewSources[s.key]" [attr.aria-pressed]="meiOverviewSources[s.key]" (click)="toggleMeiSource(s.key)" [title]="s.title">
+                            <button type="button" class="mei-src-chip" [class.on]="lens.sources[s.key]" [attr.aria-pressed]="lens.sources[s.key]" (click)="lens.toggleSource(s.key)" [title]="s.title">
                               <span class="mei-dot" [attr.data-src]="s.key"></span>{{s.label}}
                             </button>
                           }
                         </div>
                       </div>
-                      @if (meiReview?.error) {
-                        <div class="alert alert-warning py-1 px-2 mb-0">The export failed: {{meiReview?.error}}</div>
+                      @if (lens.review?.error) {
+                        <div class="alert alert-warning py-1 px-2 mb-0">The export failed: {{lens.review?.error}}</div>
                       }
 
                       <section class="mei-ov-sec">
@@ -275,8 +275,8 @@
                         @if (meiFlagDefs.length === 0) {
                           <div class="mei-none">No flags are defined. Add them in <a routerLink="/settings" [queryParams]="{tab: 'mei'}">Settings → MEI Mapping → Flags</a> (for example V for virga).</div>
                         } @else {
-                          @for (f of meiOverviewFlags; track f.def.key) {
-                            <button type="button" class="mei-ov-flag" [class.active]="isMeiLens({kind: 'flag', key: f.def.key})" (click)="findMeiFlag(f.def.key)" [disabled]="f.places.length === 0"
+                          @for (f of lens.overviewFlags; track f.def.key) {
+                            <button type="button" class="mei-ov-flag" [class.active]="lens.is({kind: 'flag', key: f.def.key})" (click)="findMeiFlag(f.def.key)" [disabled]="f.places.length === 0"
                               [title]="f.places.length ? 'Highlight the ' + f.places.length + ' note(s) with the flag ' + f.def.key : 'No note carries the flag ' + f.def.key">
                               <span class="mei-flag-key">{{f.def.key}}</span>
                               <span class="mei-ov-flag-label">{{f.def.label}}</span>
@@ -287,10 +287,10 @@
                         }
                       </section>
 
-                      @let overview = meiOverview;
-                      @if (overview.length === 0 && !meiReview?.error) {
+                      @let overview = lens.overview;
+                      @if (overview.length === 0 && !lens.review?.error) {
                         <div class="mei-none text-center py-3">
-                          @if (meiOverviewQuery) { Nothing matches “{{meiOverviewQuery}}”. }
+                          @if (lens.query) { Nothing matches “{{lens.query}}”. }
                           @else { No attribute from the chosen sources. Right-click a note → MEI attributes, set a flag, or add a rule in Settings. }
                         </div>
                       }
@@ -303,17 +303,17 @@
                                 <code class="mei-ov-name">{{a.name}}</code>
                                 <span class="mei-ov-n" title="Elements with this attribute">{{a.count}}</span>
                                 @if (a.without > 0) {
-                                  <button type="button" class="btn btn-link btn-sm p-0 mei-ov-without" [class.active]="isMeiLens(meiWithoutLens(a))" (click)="setMeiLens(meiWithoutLens(a))"
+                                  <button type="button" class="btn btn-link btn-sm p-0 mei-ov-without" [class.active]="lens.is(lens.withoutLens(a))" (click)="lens.set(lens.withoutLens(a))"
                                     [title]="'Highlight the ' + a.without + ' element(s) of this kind without @' + a.name">without: {{a.without}}</button>
                                 }
                               </div>
                               @for (v of a.shown; track v.value) {
-                                <button type="button" class="mei-ov-value" [class.active]="isMeiLens(meiValueLens(a, v))" (click)="setMeiLens(meiValueLens(a, v))"
+                                <button type="button" class="mei-ov-value" [class.active]="lens.is(lens.valueLens(a, v))" (click)="lens.set(lens.valueLens(a, v))"
                                   [title]="'Highlight the ' + v.places.length + ' place(s) with ' + a.name + '=&quot;' + v.value + '&quot;'">
-                                  <span class="mei-ov-bar" [style.width.%]="meiValueShare(a, v)"></span>
+                                  <span class="mei-ov-bar" [style.width.%]="lens.valueShare(a, v)"></span>
                                   <code class="mei-ov-v">{{v.value}}</code>
                                   <span class="mei-ov-srcs">
-                                    @for (s of meiValueSources(v); track s.key) { <span class="mei-ov-src" [attr.data-src]="s.key" [title]="s.count + ' ' + s.key">{{s.count}}</span> }
+                                    @for (s of lens.valueSources(v); track s.key) { <span class="mei-ov-src" [attr.data-src]="s.key" [title]="s.count + ' ' + s.key">{{s.count}}</span> }
                                     @for (k of v.flagKeys; track k) { <span class="mei-flag-key" [title]="'From the flag ' + k">{{k}}</span> }
                                   </span>
                                   <span class="mei-ov-n">{{v.places.length}}</span>
