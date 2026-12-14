@@ -676,7 +676,10 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
     else this.entries = this.ids.map((id) => ({ id, doc: null, job: null }));
     this.loadOptions();
     this.o = { ...this.o, ...this.startWith };
-    if (Object.keys(this.startWith).length) { this.o.target = 'edition'; this.o.preset = 'edition'; }   // notation documentation and descriptions belong to the edition layout
+    if (Object.keys(this.startWith).length) {
+      // notation documentation and descriptions belong to the edition layout: its options, without the identification footer
+      this.o = { ...this.o, ...presetOptions('edition', this.multi), titlePage: this.multi, preset: 'edition', ...this.startWith };
+    }   // notation documentation and descriptions belong to the edition layout
     this.loadTemplate();
     this.fileBase = this.fileName || (this.entries.length === 1 && this.entries[0].doc ? `Document_${this.entries[0].doc.dokumenten_id || 'Export'}` : 'Documents');
 

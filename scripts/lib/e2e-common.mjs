@@ -65,10 +65,11 @@ export async function openPrintDialog(page, base, ids, title = 'e2e') {
   await page.waitForSelector('app-pdf-export-dialog', { timeout: 20000 });
   // The host element exists before the body is drawn; callers read the option switches right away, so wait for them.
   await page.waitForSelector('app-pdf-export-dialog .modal-body .form-check-input', { timeout: 20000 });
-  // One document opens as "Content only" (no heading, cover or notation documentation); these tests drive the edition options.
+  // One document opens as a print copy (footer, no running head); these tests drive the edition options: the edition preset
+  // without a title page for one document, as the dialog opened before the presets (state 2026-12-14).
   await page.evaluate(() => {
     const el = document.querySelector('app-pdf-export-dialog');
     const c = window.ng.getComponent(el);
-    if (c.o.target !== 'edition') { c.o.target = 'edition'; window.ng.applyChanges(el); }
+    if (c.o.preset !== 'edition') { c.choosePreset('edition'); c.o.titlePage = c.multi; window.ng.applyChanges(el); }
   });
 }
