@@ -182,6 +182,12 @@ export interface PdfExportOptions {
   heading?: boolean;
   /** The running head (source line and rule) on every page. Default: yes. The SVG renderer leaves it out. */
   runningHead?: boolean;
+  /**
+   * An identification line in the foot margin of every page of the edition (small, grey; see `print/export-presets.ts`,
+   * `footerText`), with "page n / m" at the right edge if `pageNumbers`. It comes after the setting `pdfDraftStamp`, which stays
+   * in the same line if set. Default: none.
+   */
+  footer?: { text: string; pageNumbers?: boolean };
   /** One page of exactly this size in pt instead of the configured format (the SVG renderer asks for a tall page so that a chant stays in one piece). */
   pageSizePt?: [number, number];
   /** Lets the caller wrap the jsPDF document, for example to record its drawing calls (see print/svg-recorder.ts). */
@@ -3179,16 +3185,21 @@ export class PdfExportService {
         }
 
         // Draft stamp (setting `pdfDraftStamp`), drawn in the foot margin as on a recto; the shift of the verso pages below moves it with the rest.
-        const stampText = (s.pdfDraftStamp || '').trim();
+        const stampText = [(s.pdfDraftStamp || '').trim(), (opts.footer?.text || '').trim()].filter(Boolean).join(' · ');
         if (stampText) {
           const footY = pageHeight - Math.min(pdfMarginBottom / 2, 24);
           const footSize = 6.5;
           doc.setFont(fontFamily, 'normal');
           doc.setFontSize(footSize);
           doc.setTextColor(140, 140, 140);
-          for (let pageNum = titlePageCount + 1; pageNum <= totalPages; pageNum++) {
+          const firstPage = titlePageCount + 1;
+          for (let pageNum = firstPage; pageNum <= totalPages; pageNum++) {
             doc.setPage(pageNum);
             doc.text(stampText, pdfMarginLeft + printWidth / 2 - doc.getTextWidth(stampText) / 2, footY);
+            if (opts.footer?.pageNumbers) {
+              const n = `${pageNum - titlePageCount} / ${totalPages - titlePageCount}`;
+              doc.text(n, pdfMarginLeft + printWidth - doc.getTextWidth(n), footY);
+            }
           }
           doc.setTextColor(0, 0, 0);
         }

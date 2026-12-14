@@ -16,6 +16,7 @@ import { checkPrintSet } from './relations/relations';
 import { RULES_SPLIT, RULE_OPS, VolumeRule, groupByRules, parseRuleValues, usableRules } from './print/volume-rules';
 import { HOLD_REASON_LABEL, holdReasons, isPrintable } from './release/printable';
 import { FigureFormat, renderFigurePdf, renderFigurePng, renderFigureSvg } from './print/figure';
+import { PRESETS, PdfPreset, defaultPreset, footerText, presetOptions } from './print/export-presets';
 import { MAX_BLOCKS, TITLE_PRESETS, TitleBlock, TitleTemplate, newBlock, sanitizeTitleTemplate } from './print/title-page';
 
 interface Entry { id: string; doc: Document | null; job: PdfDocJob | null; }
@@ -32,7 +33,13 @@ export type ExportTarget = 'edition' | 'content' | 'figure-pdf' | 'figure-svg' |
 const FIGURE_FORMAT: { [t: string]: FigureFormat | undefined } = { 'figure-pdf': 'pdf', 'figure-svg': 'svg', 'figure-png': 'png' };
 
 interface DialogOptions {
+  /** The purpose chosen in "Output for"; it sets the options below (see print/export-presets.ts). */
+  preset: PdfPreset;
   target: ExportTarget;
+  /** Running head on every page (edition target). */
+  runningHead: boolean;
+  /** Small identification line in the foot margin: product, document ID, siglum, export date, page n / m. */
+  footer: boolean;
   /** Figure targets: the critical apparatus below the chant (off by default: a figure is the chant alone). */
   figureApparatus: boolean;
   /** PNG: pixels per inch. */
@@ -61,7 +68,13 @@ interface DialogOptions {
   internalLinks: boolean;
 }
 
-const OPTIONS_KEY = (multi: boolean) => `monodi_pdf_dialog_${multi ? 'multi' : 'single'}`;
+/** Version 2: the presets replaced the older stored choices, whose one-document default was "content only" (the staves alone). */
+const OPTIONS_KEY = (multi: boolean) => `monodi_pdf_dialog_v2_${multi ? 'multi' : 'single'}`;
+const PLAIN = { figureApparatus: false, figureDpi: 600, figureTransparent: false, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings' as const, boxLabel: 'number' as PdfBoxLabel, countFront: false };
+/** The dialog options of a preset, with everything else at its plain value. */
+function optionsOf(preset: PdfPreset, multi: boolean): DialogOptions {
+  return { ...PLAIN, ...presetOptions(preset, multi), preset };
+}
 /** The cover template is kept apart from the other options: it is shared by prints of one and of several documents. */
 const COVER_KEY = 'monodi_pdf_cover_template';
 
@@ -167,20 +180,10 @@ const COVER_KEY = 'monodi_pdf_cover_template';
             <div class="col-md-6 p-3">
               <div class="small fw-semibold text-uppercase text-muted mb-2" style="letter-spacing: .06em;">Options</div>
               <label class="form-label small text-muted mb-1" for="pdfTarget">Output for</label>
-              <select id="pdfTarget" class="form-select form-select-sm" [(ngModel)]="o.target" [disabled]="busy" (ngModelChange)="save()" data-testid="pdf-target">
-                <option value="edition">Printed edition (heading, running head, title page, cover)</option>
-                @if (!multi) { <option value="content">Content only (the chant on a page, no heading or running head)</option> }
-                <option value="figure-pdf">Figure, vector PDF (cut to the drawing)</option>
-                <option value="figure-svg">Figure, SVG (editable vector)</option>
-                <option value="figure-png">Figure, PNG (pixels)</option>
+              <select id="pdfTarget" class="form-select form-select-sm" [ngModel]="o.preset" [disabled]="busy" (ngModelChange)="choosePreset($event)" data-testid="pdf-target">
+                @for (p of presetList; track p.id) { <option [value]="p.id">{{ p.label }}</option> }
               </select>
-              <div class="form-text mt-0 mb-3">
-                @switch (o.target) {
-                  @case ('edition') { The layout of the printed volume. }
-                  @case ('content') { Only the notation and its text, on a normal page: no title, metadata line, running head or page number. }
-                  @default { Only the drawing, cut to its edges, for a figure in a publication{{ multi ? '; one file per document, all in a ZIP' : '' }}. }
-                }
-              </div>
+              <div class="form-text mt-0 mb-3">{{ presetStory }}{{ figure && multi ? ' One file per document, all in a ZIP.' : '' }}</div>
               @if (figure) {
                 <div class="form-check form-switch mb-1">
                   <input class="form-check-input" type="checkbox" id="oFigApp" [(ngModel)]="o.figureApparatus" [disabled]="busy" (ngModelChange)="save()">
@@ -255,6 +258,18 @@ const COVER_KEY = 'monodi_pdf_cover_template';
               }
               }
               @if (!figure) {
+              @if (o.target === 'edition') {
+                <div class="form-check form-switch mb-1 mt-2">
+                  <input class="form-check-input" type="checkbox" id="oHead" [(ngModel)]="o.runningHead" [disabled]="busy" (ngModelChange)="save()">
+                  <label class="form-check-label fw-medium" for="oHead">Running head</label>
+                  <div class="form-text mt-0">The source line and a rule on every page; page numbers appear in it if the settings ask for them.</div>
+                </div>
+              }
+              <div class="form-check form-switch mb-1 mt-2">
+                <input class="form-check-input" type="checkbox" id="oFoot" [(ngModel)]="o.footer" [disabled]="busy" (ngModelChange)="save()" data-testid="pdf-footer">
+                <label class="form-check-label fw-medium" for="oFoot">Identification in the footer</label>
+                <div class="form-text mt-0">A small grey line at the foot of each page: Monodi-Zero, document ID, siglum, date of export, page n / m. It lets a printout be traced back.</div>
+              </div>
               <div class="form-check form-switch mb-1 mt-2">
                 <input class="form-check-input" type="checkbox" id="oApp" [(ngModel)]="o.apparatus" [disabled]="busy" (ngModelChange)="save()">
                 <label class="form-check-label fw-medium" for="oApp">Critical apparatus</label>
@@ -593,7 +608,7 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
   heldTotal = 0;
   /** In the print list although marked "don't publish" (only possible with the switch off). */
   flaggedIn = 0;
-  o: DialogOptions = { target: 'edition', figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: true, contents: true, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false, internalLinks: false };
+  o: DialogOptions = optionsOf('copy', false);
   fileBase = '';
   busy = false;
   loadingMeta = false;
@@ -661,7 +676,7 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
     else this.entries = this.ids.map((id) => ({ id, doc: null, job: null }));
     this.loadOptions();
     this.o = { ...this.o, ...this.startWith };
-    if (Object.keys(this.startWith).length) this.o.target = 'edition';   // notation documentation and descriptions belong to the edition layout
+    if (Object.keys(this.startWith).length) { this.o.target = 'edition'; this.o.preset = 'edition'; }   // notation documentation and descriptions belong to the edition layout
     this.loadTemplate();
     this.fileBase = this.fileName || (this.entries.length === 1 && this.entries[0].doc ? `Document_${this.entries[0].doc.dokumenten_id || 'Export'}` : 'Documents');
 
@@ -998,15 +1013,36 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
   // ── remembered choices (kept apart for one and for several documents) ──
   private loadOptions(): void {
     const multi = this.entries.length > 1;
-    this.o = multi
-      ? { target: 'edition' as ExportTarget, figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: true, contents: true, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false, internalLinks: false }
-      : { target: 'content' as ExportTarget, figureApparatus: false, figureDpi: 600, figureTransparent: false, titlePage: false, contents: false, metadata: true, apparatus: true, sourceDescription: false, notationDocumentation: false, neumeTree: false, newPage: false, arrangeRelated: true, relatedBehind: false, pageFormat: 'settings', boxLabel: 'number', cover: false, countFront: false, internalLinks: false };
+    this.o = optionsOf(defaultPreset(multi), multi);
     const stored = safeStorage.getJson<Partial<DialogOptions> | null>(OPTIONS_KEY(multi), null);
     if (stored && typeof stored === 'object') this.o = { ...this.o, ...stored };
     if (this.o.boxLabel !== 'none') this.o.boxLabel = 'number';   // older versions stored other labels
   }
   save(): void {
     safeStorage.setJson(OPTIONS_KEY(this.multi), this.o);
+  }
+
+  readonly presetList = PRESETS;
+  get presetStory(): string { return PRESETS.find((p) => p.id === this.o.preset)?.story ?? ''; }
+
+  /** A purpose is chosen: it sets the options for that purpose; each can be changed afterwards. */
+  choosePreset(id: PdfPreset): void {
+    this.o = { ...this.o, ...presetOptions(id, this.multi), preset: id };
+    this.save();
+    this.previewSoon();
+  }
+
+  /** The text of the footer line for the documents of one PDF (see print/export-presets.ts). */
+  private footerLine(jobs: PdfDocJob[], base: string): string {
+    const one = jobs.length === 1 ? jobs[0] : null;
+    return footerText({
+      documentId: one?.document.dokumenten_id || '',
+      siglum: one?.sigle || '',
+      count: jobs.length,
+      title: this.title.trim() || (jobs.length > 1 ? base : ''),
+      date: new Date(),
+      generator: 'Monodi-Zero',
+    });
   }
 
   close(): void { this.closed.emit(); }
@@ -1099,7 +1135,8 @@ export class PdfExportDialogComponent implements OnInit, OnDestroy {
           contents: this.o.target === 'edition' && this.o.contents && this.o.titlePage,
           includeMetadata: this.o.target === 'edition' && this.o.metadata,
           heading: this.o.target === 'edition',
-          runningHead: this.o.target === 'edition',
+          runningHead: this.o.target === 'edition' && this.o.runningHead,
+          footer: this.o.footer ? { text: this.footerLine(p.entries.map((e) => jobOf.get(e)!), base), pageNumbers: true } : undefined,
           apparatus: this.o.apparatus,
           sourceDescriptions: this.o.sourceDescription,
           notationDocumentation: this.o.notationDocumentation,
