@@ -146,6 +146,18 @@ let musicOfSyllable = new WeakMap<object, { first: Element | null; firstNote: El
 /** Number of staves the score declares: one per voice, i.e. the highest voice number that has notes in any line of the document (at least 1). */
 let staffCount = 1;
 
+/**
+ * The token for pb/@n of a page break whose label is `text`: the folio or page number without its prefix ("f. 116" -> "116", "p. 304" -> "304",
+ * "fol. 12v" -> "12v"), or the text itself if it is one token ("108"). Empty if there is no single token ("I, f. 21", "Hinteres Spiegelblatt").
+ * The prefixes `f.` and `p.` are written into the folio changes by the data pipeline (cmhub.locus in timeipert/CM-hub) so that a reader of
+ * the MEI file knows whether the manuscript is foliated or paginated.
+ */
+export function pageBreakNumber(text: string | undefined): string {
+  const t = (text || '').trim();
+  const m = /^(?:f{1,2}|fol|bl|pp?)\.\s*(\S+)$/i.exec(t);
+  return m ? m[1] : /^\S+$/.test(t) ? t : '';
+}
+
 /** Optional data for the header levels above the baseline. */
 export interface EmitMeiOptions {
   sourceMeta?: Source;
@@ -871,9 +883,10 @@ function walkLinePart(part: any, parentElement: Element, doc: Document, profile:
     for (let k = 2; pageBreakIds.has(pbId); k++) pbId = `${idPrefix}${part.uuid}-${k}`;
     pageBreakIds.add(pbId);
     pb.setAttribute('xml:id', pbId);
-    // @n takes one token only (a folio like "f. 116" has a space), so the full text always goes to @label.
+    // @n takes one token only (a folio like "f. 116" has a space), so the full text always goes to @label and @n holds the number without its prefix.
     if (part.text) pb.setAttribute('label', part.text);
-    if (part.text && /^\S+$/.test(part.text)) pb.setAttribute('n', part.text);
+    const pbNumber = pageBreakNumber(part.text);
+    if (pbNumber) pb.setAttribute('n', pbNumber);
     parentElement.appendChild(pb);
 
   } else if (part.kind === ContainerKind.ParatextContainer || (part.text !== undefined && part.paratextType !== undefined)) {

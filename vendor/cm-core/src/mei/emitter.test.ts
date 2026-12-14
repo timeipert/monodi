@@ -2,7 +2,7 @@
 // (apps/monodi/src/app/mei/*.spec.ts), because the emitter needs a browser DOM (see README.md).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { clefLine, resolveClefFields, resolveFormteilFields, resolveNoteFields } from './emitter.ts';
+import { clefLine, pageBreakNumber, resolveClefFields, resolveFormteilFields, resolveNoteFields } from './emitter.ts';
 import type { Clef, FormteilContainer, Note } from '../document/model.ts';
 
 const clef = (base: Clef['base'], octave: number, shape = 'C'): Clef => ({ kind: 'Clef', uuid: 'c', focus: false, base, octave, shape });
@@ -39,5 +39,12 @@ describe('emitter helpers', () => {
       data: [{ name: 'Signatur', data: 'S1' }, { name: 'LemmatisiertesTextInitium', data: 'Ave' }, { name: 'Status', data: 'ok' }, { name: 'Verweis', data: 'x' }]
     };
     assert.deepEqual(resolveFormteilFields(f), { uuid: 'f', signature: 'S1', n: 'Ave', initium: 'Ave', status: 'ok' });
+  });
+});
+
+describe('pageBreakNumber (pb/@n of a folio change)', () => {
+  it('is the number without its f./p. prefix, the text itself if it is one token, else empty', () => {
+    const texts = ['f. 116', 'fol. 12v', 'p. 304', 'pp. 5', 'f.116', '108', '85a', 'f. 58bis', 'I, f. 21', 'Hinteres Spiegelblatt', '', undefined];
+    assert.deepEqual(texts.map(pageBreakNumber), ['116', '12v', '304', '5', '116', '108', '85a', '58bis', '', '', '', '']);
   });
 });

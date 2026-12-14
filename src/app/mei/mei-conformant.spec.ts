@@ -162,7 +162,7 @@ describe('MEI body structure', () => {
     expect(names(on.querySelector('layer')!)).toEqual(['syllable', 'pb', 'pb', 'syllable']);
     const pbs = Array.from(on.querySelectorAll('layer > pb'));
     expect(pbs.map(p => p.getAttribute('label'))).toEqual(['108', 'f. 109']);
-    expect(pbs.map(p => p.getAttribute('n'))).toEqual(['108', null]);           // "f. 109" has a space: not a valid @n
+    expect(pbs.map(p => p.getAttribute('n'))).toEqual(['108', '109']);          // @n is one token: the number without its "f." prefix
     expect(new Set(pbs.map(p => p.getAttribute('xml:id'))).size).toBe(2);       // a repeated uuid in the data still gives unique ids
     expect(make(false).querySelector('pb')).toBeNull();
   });
