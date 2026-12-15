@@ -30,8 +30,9 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { namesOf, parseArgs, ringArea, roundRing, simplify } from './lib/place-pack-utils.mjs';
 
-const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []));
+const args = parseArgs(process.argv.slice(2));
 if (!args.in) {
   console.error('usage: node scripts/build-place-atlas.mjs --in <folder> [--out <folder>] [--provinces-km 2.5] [--dioceses-km 2]');
   process.exit(1);
@@ -42,46 +43,6 @@ const TOLERANCE_KM = { provinces: Number(args['provinces-km'] ?? 2.5), dioceses:
 const WINDOW = { 1250: [1200, 1299], 1350: [1300, 1399], 1450: [1400, 1500] };
 const SOURCE = 'Dorin, Romani, Womack, Schlansky: Digital Atlas of Dioceses and Ecclesiastical Provinces in Late Medieval Europe (1200-1500), Stanford Digital Repository 2021, doi:10.25740/rh195hm5975, CC BY 3.0; simplified';
 
-/** Douglas-Peucker on a ring of [lon, lat], tolerance in degrees of latitude; iterative, so long rings do not overflow the stack. */
-function simplify(ring, tol) {
-  const cos = Math.cos((ring[0][1] * Math.PI) / 180);
-  const pts = ring.map(([x, y]) => [x * cos, y]);
-  const keep = new Uint8Array(pts.length);
-  keep[0] = keep[pts.length - 1] = 1;
-  // a closed ring starts and ends at the same point, which has no direction: split it first at the vertex farthest from the start
-  let far = 0;
-  let farD = -1;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]);
-    if (d > farD) { farD = d; far = i; }
-  }
-  if (far === 0) return ring.slice(0, 4);
-  keep[far] = 1;
-  const stack = [[0, far], [far, pts.length - 1]];
-  while (stack.length) {
-    const [a, b] = stack.pop();
-    let worst = -1;
-    let at = -1;
-    const [ax, ay] = pts[a];
-    const dx = pts[b][0] - ax;
-    const dy = pts[b][1] - ay;
-    const len = Math.hypot(dx, dy) || 1e-12;
-    for (let i = a + 1; i < b; i++) {
-      const d = Math.abs(dy * (pts[i][0] - ax) - dx * (pts[i][1] - ay)) / len;
-      if (d > worst) { worst = d; at = i; }
-    }
-    if (worst > tol && at > 0) { keep[at] = 1; stack.push([a, at], [at, b]); }
-  }
-  const out = ring.filter((_, i) => keep[i]);
-  return out.length >= 4 ? out : ring.slice(0, 4);
-}
-
-const ringArea = (r) => {
-  let s = 0;
-  for (let i = 0; i < r.length - 1; i++) s += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1];
-  return Math.abs(s) / 2;
-};
-
 /** Largest part of a (Multi)Polygon: its outer ring, and the share of the total area that the dropped parts held. */
 function largestPart(geometry) {
   const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
@@ -89,15 +50,6 @@ function largestPart(geometry) {
   const total = sized.reduce((s, p) => s + p.area, 0) || 1;
   return { ring: sized[0].ring, dropped: sized.length - 1, droppedShare: 1 - sized[0].area / total };
 }
-
-/** `Koper (Capodistria)` → [`Koper`, `Capodistria`]; `Bamberg / Bambergensis` → both. */
-function namesOf(raw) {
-  const m = /^(.*?)\s*\((.*)\)\s*$/.exec(raw);
-  const all = m ? [m[1], ...m[2].split(/[,/;]/)] : raw.split(/\s*\/\s*/);
-  return [...new Set(all.map((s) => s.trim()).filter(Boolean))];
-}
-
-const round = (r) => r.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]).filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
 
 for (const kind of ['provinces', 'dioceses']) {
   const prefix = kind === 'provinces' ? 'province' : 'diocese';
@@ -119,7 +71,7 @@ for (const kind of ['provinces', 'dioceses']) {
       const from = Math.max(w0, hit.length ? Math.min(...hit.map(([s]) => s)) : w0);
       const to = Math.min(w1, hit.length ? Math.max(...hit.map(([, e]) => e)) : w1);
       const { ring, dropped, droppedShare } = largestPart(f.geometry);
-      const simple = round(simplify(ring, TOLERANCE_KM[kind] / 111));
+      const simple = roundRing(simplify(ring, TOLERANCE_KM[kind] / 111));
       vertices += simple.length;
       const names = namesOf(raw);
       const notes = [`Map of the ${slice === 1250 ? '13th' : slice === 1350 ? '14th' : '15th'} century (the atlas shows the longest-lasting boundaries of the century).`];

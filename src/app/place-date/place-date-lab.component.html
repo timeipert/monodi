@@ -1,9 +1,9 @@
 <div class="lab" data-testid="lab">
   <div class="lab-bar">
-    <span class="badge text-bg-warning" title="Experimental: works on a copy in the browser until saved; the stored fields are described in documentation/PLACE-DATE-LAB.md">Experimental</span>
     <span class="lab-counts text-muted" data-testid="lab-counts">
       {{ readCounts.places }} of {{ readCounts.total }} places and {{ readCounts.dates }} of {{ readCounts.total }} dates understood
     </span>
+    <span class="lab-exp" data-testid="lab-exp" title="Experimental: works on a copy in the browser until saved; the stored fields are described in documentation/PLACE-DATE-LAB.md">experimental</span>
     <span class="flex-grow-1"></span>
     @if (acceptable.length) {
       <button type="button" class="btn btn-sm btn-outline-primary" (click)="acceptAll()" data-testid="lab-accept-all"
@@ -147,7 +147,7 @@
                 <circle class="halo" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" [attr.fill]="'url(#g-' + m.id + ')'" />
                 <circle class="ring" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" />
               }
-              <circle class="dot" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.kind === 'point' ? 4 : 2.5" />
+              <circle class="dot" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.dotR" [style.stroke-width.px]="m.dotEdge" />
             </g>
           }
           @if (draft.length) {

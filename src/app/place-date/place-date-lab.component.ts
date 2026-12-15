@@ -14,7 +14,7 @@ import { FuzzyPlace, LatLon, MapView, PlaceCertainty, areaFromRing, circlePolygo
 import { LabFilter, LabRow, NO_FILTER, buildRows, datePatch, filterActive, hasProposal, histogram, matchRow, placePatch, yearRange } from './lab-data';
 import { describePlace, parsePlace } from './place-parse';
 import { DEMO_SOURCES } from './demo-sources';
-import { ATLAS_PACKS, AtlasPack, RegionDef, expandAtlasAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
+import { ATLAS_PACKS, AtlasPack, RegionDef, expandPackAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
 import { downloadBlob } from '../download';
 
 /** Tools of the map. `pan` moves the map; the others draw. */
@@ -46,6 +46,9 @@ interface Mark {
   kind: 'point' | 'region' | 'area';
   /** SVG path of an area's outline. */
   path?: string;
+  /** Radius of the dot and width of its white edge, in pixels: smaller when the map is zoomed out. */
+  dotR: number;
+  dotEdge: number;
   state: 'core' | 'outer' | 'none';
   selected: boolean;
   certainty: PlaceCertainty;
@@ -457,18 +460,24 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private buildMarks(): void {
     const marks: Mark[] = [];
+    // 1 from about 30 map widths per world (a region of a country) upwards, 0.6 for a map of Europe (7 widths per world),
+    // 0.35 at the smallest; counted in map widths so that a narrow and a wide pane behave alike
+    const dotScale = Math.min(1, Math.max(0.35, 0.45 + (0.55 * (Math.log2(this.view.worldPx / Math.max(this.view.width, 1)) - 2)) / 3));
     for (const r of this.rows) {
       if (!r.place) continue;
       const p = r.place;
       const c = project(this.view, p.lat, p.lon);
       const ppk = pixelsPerKm(this.view, p.lat);
-      const rOuter = p.kind === 'area' ? 0 : Math.max(p.outerKm * ppk, 4);
+      const rOuter = p.kind === 'area' ? 0 : Math.max(p.outerKm * ppk, 4 * dotScale);
       const rCore = p.kind === 'region' ? Math.min(p.coreKm * ppk, rOuter) : 0;
       const path = p.polygon ? 'M' + p.polygon.map((v) => { const q = project(this.view, v[0], v[1]); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join('L') + 'Z' : undefined;
+      const selected = r.id === this.selectedId;
+      // dots shrink with the zoom so that many places stay readable; the selected one stays a little larger
+      const dotR = Math.max((p.kind === 'point' ? 4 : 2.5) * dotScale * (selected ? 1.3 : 1), selected ? 3 : 1.3);
       marks.push({
-        id: r.id, sigle: r.sigle, x: c.x, y: c.y, rOuter, rCore, path,
+        id: r.id, sigle: r.sigle, x: c.x, y: c.y, rOuter, rCore, path, dotR, dotEdge: Math.max(0.5, 1.2 * dotScale),
         coreFrac: rOuter > 0 ? rCore / rOuter : 0,
-        kind: p.kind, state: this.matches.get(r.id) ?? 'core', selected: r.id === this.selectedId, certainty: p.certainty,
+        kind: p.kind, state: this.matches.get(r.id) ?? 'core', selected, certainty: p.certainty,
         title: `${r.sigle}: ${describePlace(p)}${r.placeText ? ` (text: ${r.placeText})` : ''}`,
       });
     }
@@ -711,7 +720,7 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       const res = await fetch(pack.file);
       if (!res.ok) throw new Error(String(res.status));
-      const defs = libraryFromGeoJson(await res.text()).regions.map((d) => ({ ...expandAtlasAliases(d, pack.kind), pack: pack.id }));
+      const defs = libraryFromGeoJson(await res.text()).regions.map((d) => ({ ...expandPackAliases(d, pack.kind), pack: pack.id }));
       this.packDefs.set(pack.id, defs);
       this.packState[pack.id] = { on: true, loading: false, error: false, count: defs.length };
     } catch {

@@ -222,6 +222,18 @@ try {
   await page.waitForFunction(() => /Diocese of Li/.test(document.querySelector('[data-testid=area-note]')?.parentElement?.textContent ?? document.body.textContent), { timeout: 8000 });
   const sharp = await page.$eval('[data-testid=area-note]', (e) => e.textContent);
   expect(/area with a sharp edge/i.test(sharp), 'diocese read as an area: ' + sharp);
+
+  // 10. the shipped territories (OpenHistoricalMap): "Schwaben" reaches the outline of the Duchy of Swabia
+  step = '10 atlas of territories';
+  await page.click('[data-pack=ohm-territories] input');
+  await page.waitForFunction(() => /outlines on/.test(document.querySelector('[data-pack=ohm-territories]')?.textContent ?? ''), { timeout: 20000 });
+  await page.$eval('[data-testid=place-input]', (e) => { e.value = 'Schwaben'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /Duchy of Swabia \(area/.test(document.body.textContent), { timeout: 8000 });
+  // a city name stays a city even though a county carries it
+  await page.$eval('[data-testid=place-input]', (e) => { e.value = 'Toulouse'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /Toulouse \(point/.test(document.body.textContent), { timeout: 8000 });
 } catch (e) {
   problems.push(`${step}: ${String(e).split('\n')[0]}`);
   if (process.env.LAB_SHOT) await page.screenshot({ path: process.env.LAB_SHOT, fullPage: true });

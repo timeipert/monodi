@@ -1,6 +1,6 @@
 # Place-and-date lab (experimental)
 
-State: 2026-12-15. Status: experimental prototype on branch `monodi/feat/place-date-lab`, not merged, not in a release.
+State: 2026-12-15. Status: experimental prototype. The lab (map, time axis, parsers, region library, church atlas packs) is on `main` since pull request #110; the territory pack and the smaller map dots follow in a second pull request on branch `monodi/feat/place-date-territories`. Not in a release. The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
 
 ## What it is for
 
@@ -55,8 +55,19 @@ ecclesiastical provinces and about 700 dioceses of Latin Christendom, one outlin
 changes in `src/assets/place-date/atlas/README.md`). They are read for texts such as "Bistum Lüttich", "diocèse de Metz",
 "Diocese of Utrecht", "Kirchenprovinz Köln", also under the other names that the built-in gazetteer knows for the place
 (Lüttich for Liège). The bare place name is deliberately not an alias: "Utrecht" alone stays the city. The outline of the
-century of the source's date is chosen. These are church boundaries; a secular territory (a duchy, a county, a kingdom) is
-not in them and has to be drawn or imported. The pack files are built with `scripts/build-place-atlas.mjs`.
+century of the source's date is chosen. These are church boundaries. The pack files are built with `scripts/build-place-atlas.mjs`.
+
+**Territory pack (secular boundaries, 9th to 15th century).** A third pack holds 846 outlines of kingdoms, duchies, counties,
+margraviates and free cities of Europe from OpenHistoricalMap (OHM, a volunteer project, data CC0; provenance and the query
+in `src/assets/place-date/atlas/README.md`, built with `scripts/build-place-ohm.mjs`). Each outline holds for the years of its
+OHM relation; a territory that changed has several entries and the date of the source chooses ("Aquitanien" in 1180 reads as
+the Duchy of Aquitaine, 66,000 km², dated 1137 to 1214 in OHM). Names come in several languages; the bare region name is added
+where it is safe: "Schwaben" and "Aquitanien" reach the territory, "Toulouse" stays the city although a county carries
+the name, and "Frankreich" stays the built-in country circle although a kingdom of France is in the pack. A source whose date is
+more than 150 years from every entry of a name gets none and falls back to the built-in reading. Coverage is uneven and
+the outlines are volunteers' work of varying quality: some territories have entries for every period, some none, and a few
+polities are only fragments of their real extent (see the `note` of each outline). Checking against a scholarly atlas is open
+(point 2).
 
 ## Terms
 
@@ -156,20 +167,20 @@ around the city; `wohl`, `vermutlich`, `?` lower the certainty by one step.
 1. **Gazetteer size and authority.** About 200 hand-entered places. Planned: import of GeoNames, Wikidata or Pleiades
    (an ancient and medieval gazetteer) for places and the GND for institutions, with ids kept in the stored fields. Online
    lookups send catalogue text to a third party, so they need a decision by the project lead (role: editor in chief).
-2. **Outlines of secular territories and of earlier centuries.** Areas, the library and the atlas packs exist (state
-   2026-12-15). The packs cover church boundaries of 1200 to 1500 only. Open: a dataset for duchies, counties, kingdoms and
-   abbey lands, and for the centuries before 1200 (for example OpenHistoricalMap or Wikidata geometries), and who checks it.
-   Candidates found on 2026-12-15, none checked or imported: the GitHub project `aourednik/historical-basemaps` (world
+2. **Review of the outlines.** Areas, the library and three packs exist (state 2026-12-15): church boundaries 1200 to 1500
+   (Stanford atlas) and secular territories 800 to 1500 (OpenHistoricalMap). Open: who checks the outlines against a
+   scholarly atlas, which territories are missing in OHM (abbey lands, many counties), and whether missing ones are drawn in
+   OHM itself, so that the pack improves at the source, or kept in the own library.
+   Other candidates found on 2026-12-15 and not used: the GitHub project `aourednik/historical-basemaps` (world
    outlines by year as GeoJSON; a third-party listing names the licence GPL-3.0, to be confirmed in the repository's LICENSE
    file, and GPL data in an app of another licence needs a decision; the year coverage for 1100 to 1400 is not confirmed);
-   Euratlas political boundaries of Europe at the turn of each century (access restricted at Stanford, commercial);
-   OpenHistoricalMap (reuse terms on its wiki, to be read first).
+   Euratlas political boundaries of Europe at the turn of each century (access restricted at Stanford, commercial).
    The earlier plan was to find the province data of the Ménestrel site (menestrel.fr, a directory of resources for
    medievalists; the page is gone and its archive copy of 2021 could not be opened on 2026-12-15 because the Internet Archive
    was offline); the Stanford atlas was found instead. Related: a territory that changes over time is one library entry per
    period; there is no interpolation between periods. Decision: source and review (role: project lead). The own library
    lives in one browser; sharing across workstations needs export and import, or a place in the workspace file.
-2a. **Multi-part outlines.** An area is one ring. Islands and exclaves of a diocese are dropped from the packs (the
+2a. **Multi-part outlines.** An area is one ring. Islands and exclaves of a diocese or territory are dropped from the packs (the
    `note` of an outline says how much of its area); drawn or imported multi-part shapes keep their largest part.
 3. **Registering the fields.** The twelve custom fields are not in the settings list of source fields, so the sheet does not
    show them as columns.

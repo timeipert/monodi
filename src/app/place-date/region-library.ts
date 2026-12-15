@@ -44,8 +44,8 @@ export interface RegionDef {
 export interface AtlasPack {
   id: string;
   title: string;
-  /** Which words are added to the bare place names in the file (see `expandAtlasAliases`). */
-  kind: 'diocese' | 'province';
+  /** How the names in the file are completed: church packs get the words for diocese or province (`expandAtlasAliases`), territory packs get bare region names (`expandTerritoryAliases`). */
+  kind: 'diocese' | 'province' | 'territory';
   /** Path below the app's base address. */
   file: string;
   description: string;
@@ -62,7 +62,7 @@ const PACK_WORDS = {
  * (`Lüttich`, `Leodium`), each put behind the words for diocese or province. The bare name alone is not an alias, so that
  * "Liège" in a place text still reads as the city. The entry's `name` is `Diocese of Liège` and counts as an alias too.
  */
-export function expandAtlasAliases(def: RegionDef, kind: AtlasPack['kind']): RegionDef {
+export function expandAtlasAliases(def: RegionDef, kind: 'diocese' | 'province'): RegionDef {
   const bare = new Set<string>(def.aliases);
   for (const b of def.aliases) {
     const g = ALIAS_INDEX.get(norm(b));
@@ -71,10 +71,52 @@ export function expandAtlasAliases(def: RegionDef, kind: AtlasPack['kind']): Reg
   return { ...def, aliases: [...new Set([...bare].flatMap(PACK_WORDS[kind]))] };
 }
 
+/** Words for the kind of a secular territory, normalised, that a name may start with ("Duchy of Aquitaine", "Herzogtum Aquitanien", "duché d'Aquitaine"). */
+const TERRITORY_WORDS = [
+  'grand duchy', 'archduchy', 'duchy', 'kingdom', 'county palatine', 'county', 'principality', 'margraviate', 'landgraviate', 'electorate',
+  'republic', 'march', 'viscounty', 'lordship', 'free imperial city', 'free city',
+  'grossherzogtum', 'erzherzogtum', 'herzogtum', 'konigreich', 'pfalzgrafschaft', 'grafschaft', 'furstentum', 'markgrafschaft', 'landgrafschaft', 'kurfurstentum', 'republik', 'freie reichsstadt',
+  'grand duche', 'archiduche', 'duche', 'royaume', 'comte', 'principaute', 'marquisat', 'republique', 'vicomte',
+  'ducatus', 'regnum', 'comitatus', 'principatus', 'marchia', 'ducat', 'regne', 'comtat', 'reino', 'ducado', 'condado', 'regno', 'ducato', 'contea',
+];
+const TERRITORY_PREFIX = new RegExp(`^(?:${TERRITORY_WORDS.join('|')})(?: (?:of|de|du|des|d|di|von|van|del|della|dels|dei|der))? (?:the )?(.+)$`);
+
+/**
+ * The entries of the territory pack (outlines of kingdoms, duchies and counties from OpenHistoricalMap) carry the names of the
+ * relation in several languages. This adds the bare region name: "Aquitaine" for "Duchy of Aquitaine", so that a catalogue that
+ * writes only "Aquitanien" reaches the outline. A bare name is added only where it is safe: not when the built-in gazetteer
+ * knows it as a city ("County of Toulouse" does not make "Toulouse" a territory) and not when it knows it as a country or a
+ * large region of today ("Kingdom of France" does not take over "Frankreich"). When the gazetteer knows the bare name as a
+ * region (Aquitanien), its other names join (Aquitaine, Aquitania).
+ */
+export function expandTerritoryAliases(def: RegionDef): RegionDef {
+  const all = new Set<string>([def.name, ...def.aliases]);
+  for (const n of [def.name, ...def.aliases]) {
+    const m = TERRITORY_PREFIX.exec(norm(n).replace(/\s*\(.*\)\s*/g, ' ').trim());
+    if (!m) continue;
+    const bare = m[1].trim();
+    if (!bare) continue;
+    const g = ALIAS_INDEX.get(bare);
+    if (g && (g.kind === 'point' || g.directional)) continue;
+    all.add(bare);
+    if (g) { all.add(g.name); g.aliases.forEach((a) => all.add(a)); }
+  }
+  return { ...def, aliases: [...all] };
+}
+
+/** The completion that suits the pack. */
+export function expandPackAliases(def: RegionDef, kind: AtlasPack['kind']): RegionDef {
+  return kind === 'territory' ? expandTerritoryAliases(def) : expandAtlasAliases(def, kind);
+}
+
 export const ATLAS_PACKS: AtlasPack[] = [
   {
     id: 'stanford-provinces', kind: 'province', title: 'Ecclesiastical provinces, 13th–15th century', file: 'assets/place-date/atlas/provinces.geojson',
     description: 'About 80 archbishoprics (metropolitan provinces) of Latin Christendom, one outline per century (maps for 1250, 1350, 1450). Read for "Province of Reims", "Kirchenprovinz Köln".',
+  },
+  {
+    id: 'ohm-territories', kind: 'territory', title: 'Secular territories, 9th–15th century', file: 'assets/place-date/atlas/territories.geojson',
+    description: 'About 880 outlines of kingdoms, duchies, counties, margraviates and free cities of Europe, each valid for the years of its entry (many territories have several entries for different periods). Read for "Duchy of Aquitaine", "Herzogtum Schwaben", "Aquitanien". Coverage is uneven.',
   },
   {
     id: 'stanford-dioceses', kind: 'diocese', title: 'Dioceses, 13th–15th century', file: 'assets/place-date/atlas/dioceses.geojson',
@@ -113,7 +155,8 @@ function holds(def: RegionDef, year: number): boolean {
 
 /**
  * Of several entries with the same name, the one for the year: first an entry with years that contain it (the one with
- * the shortest span), then an entry without years, then the first. Without a year the entry without years comes first.
+ * the shortest span), then an entry without years, then the closest in time within 150 years. Without a year the entry
+ * without years comes first, then the entry that holds the longest.
  */
 export function chooseRegion(defs: RegionDef[], year?: number): RegionDef | undefined {
   if (defs.length === 0) return undefined;
@@ -124,13 +167,19 @@ export function chooseRegion(defs: RegionDef[], year?: number): RegionDef | unde
     if (fit.length) return fit[0];
     // no entry holds in that year: an entry without years, else the dated entry closest in time (a diocese of 1100 is
     // better drawn with its outline of 1200 than not at all)
+    // (but not far away: a kingdom of 1200 says nothing about a source of 1850)
     if (!open.length && dated.length) {
       const gap = (d: RegionDef) => (d.from !== undefined && year < d.from ? d.from - year : d.to !== undefined && year > d.to ? year - d.to : 0);
-      return [...dated].sort((a, b) => gap(a) - gap(b))[0];
+      const nearest = [...dated].sort((a, b) => gap(a) - gap(b))[0];
+      return gap(nearest) <= MAX_YEAR_GAP ? nearest : undefined;
     }
   }
-  return open[0] ?? defs[0];
+  // no year: an entry without years, else the one that holds the longest
+  return open[0] ?? [...defs].sort((a, b) => ((b.to ?? 9999) - (b.from ?? 0)) - ((a.to ?? 9999) - (a.from ?? 0)))[0];
 }
+
+/** How many years away from its entries a source may be for the closest entry to still be taken. */
+const MAX_YEAR_GAP = 150;
 
 const INDEX_CACHE = new WeakMap<RegionDef[], Map<string, RegionDef[]>>();
 

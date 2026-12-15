@@ -17,7 +17,7 @@
     <nav class="page-tabs sources-view" aria-label="View">
       <button type="button" [class.active]="!sheet && !lab" (click)="showView('')">List</button>
       <button type="button" [class.active]="sheet" (click)="showView('sheet')" title="Edit the metadata of many sources or documents like a spreadsheet">Sheet</button>
-      <button type="button" [class.active]="lab" (click)="showView('lab')" data-testid="view-lab" title="Experimental: sources on a map and a time axis, with filters, and places and dates set on them">Map &amp; time <span class="badge text-bg-warning ms-1">experimental</span></button>
+      <button type="button" [class.active]="lab" (click)="showView('lab')" data-testid="view-lab" title="Sources on a map and a time axis, with filters, and places and dates set on them">Map &amp; time</button>
     </nav>
     @if (!sheet && !lab) {
       <input class="sources-search" type="search" placeholder="Find a source" aria-label="Find a source"

@@ -1,4 +1,4 @@
-import { chooseRegion, expandAtlasAliases, libraryFromGeoJson, libraryIndex, libraryToGeoJson, regionId, removeRegion, upsertRegion, RegionDef } from './region-library';
+import { chooseRegion, expandAtlasAliases, expandTerritoryAliases, libraryFromGeoJson, libraryIndex, libraryToGeoJson, regionId, removeRegion, upsertRegion, RegionDef } from './region-library';
 import { parsePlace } from './place-parse';
 import { buildRows } from './lab-data';
 import type { Source } from '../api.service';
@@ -30,12 +30,16 @@ describe('region-library', () => {
     expect(chooseRegion([early, late, open], 1300)).toBe(late);
     expect(chooseRegion([early, late, open], 1600)).toBe(open);
     expect(chooseRegion([early, late, open])).toBe(open);
-    expect(chooseRegion([early, late])).toBe(early);
+    // no year: the entry that holds the longest (late: 303 years, early: 251 years)
+    expect(chooseRegion([early, late])).toBe(late);
     expect(chooseRegion([])).toBeUndefined();
-    // no entry without years and none holds: the closest in time
-    expect(chooseRegion([early, late], 700)).toBe(early);
-    expect(chooseRegion([early, late], 1700)).toBe(late);
+    // no entry without years and none holds: the closest in time, within 150 years
+    expect(chooseRegion([early, late], 800)).toBe(early);
+    expect(chooseRegion([early, late], 1550)).toBe(late);
     expect(chooseRegion([early, late], 1155)).toBe(late);
+    // a source far from every entry gets none: it falls back to the built-in names
+    expect(chooseRegion([early, late], 600)).toBeUndefined();
+    expect(chooseRegion([early, late], 1850)).toBeUndefined();
   });
 
   it('round-trips through GeoJSON', () => {
@@ -74,6 +78,41 @@ describe('region-library', () => {
     const idx = libraryIndex([def('Septimanien', { aliases: ['Gothien'] })]);
     expect(idx.has('septimanien')).toBe(true);
     expect(idx.has('gothien')).toBe(true);
+  });
+});
+
+describe('territory pack', () => {
+  const t = (name: string, aliases: string[], from: number, to: number): RegionDef => expandTerritoryAliases({ id: name + from, name, aliases, polygon: ring, from, to });
+
+  it('adds the bare region name, with the gazetteer names of the region', () => {
+    const d = t('Duchy of Aquitaine', ['Herzogtum Aquitanien', 'Duché d\'Aquitaine'], 1137, 1214);
+    expect(d.aliases).toContain('aquitaine');
+    expect(d.aliases).toContain('aquitanien');
+    expect(d.aliases).toContain('aquitania');
+    const p = parsePlace('Aquitanien', { library: [d], year: 1180 })!;
+    expect(p.rule).toBe('library-region');
+    expect(p.place.regionId).toBe('Duchy of Aquitaine1137');
+    expect(p.place.certainty).toBe('high');
+    // a source of 1700 falls back to the built-in rough circle
+    expect(parsePlace('Aquitanien', { library: [d], year: 1700 })!.place.rough).toBe(true);
+  });
+
+  it('keeps the bare names of cities and countries out', () => {
+    expect(t('County of Toulouse', ['Grafschaft Toulouse'], 1000, 1271).aliases).not.toContain('toulouse');
+    expect(t('Kingdom of France', ['Königreich Frankreich'], 987, 1300).aliases).not.toContain('frankreich');
+    expect(parsePlace('Toulouse', { library: [t('County of Toulouse', [], 1000, 1271)], year: 1100 })!.place.kind).toBe('point');
+    expect(parsePlace('Frankreich', { library: [t('Kingdom of France', ['Königreich Frankreich'], 987, 1300)], year: 1100 })!.place.rough).toBe(true);
+  });
+
+  it('still reads the full names', () => {
+    const d = t('County of Toulouse', ['Grafschaft Toulouse', 'Comté de Toulouse'], 1000, 1271);
+    expect(parsePlace('Grafschaft Toulouse', { library: [d], year: 1100 })!.place.kind).toBe('area');
+    expect(parsePlace('comte de Toulouse', { library: [d], year: 1100 })!.place.kind).toBe('area');
+  });
+
+  it('strips type words in several languages', () => {
+    expect(t('Duchy of Swabia', ['Herzogtum Schwaben'], 922, 1268).aliases).toContain('schwaben');
+    expect(t('Margraviate of Brandenburg', ['Markgrafschaft Brandenburg'], 1157, 1356).aliases).toContain('brandenburg');
   });
 });
 
