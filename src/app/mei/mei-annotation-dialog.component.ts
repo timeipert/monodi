@@ -1,6 +1,10 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { AnnotationTarget, AttrIssue, MeiAttrDef, MeiSchemaCatalog, attributesOf, checkAttribute, findAttribute, isValidAttributeName } from '@monodi/core/mei';
+import {
+  AnnotationTarget, AttrIssue, DocumentRuleScope, MeiAnnotationRule, MeiAttrDef, MeiSchemaCatalog, RuleLike, SCOPE_LABELS, ScopeSubject,
+  attributesOf, checkAttribute, describeRule, findAttribute, isValidAttributeName, likeOptions, previewRule, ruleProblem, scopedRule, scopesOf
+} from '@monodi/core/mei';
+import { RootContainer } from '../types/model';
 import { getActiveMeiProfile } from './mei-annotation-context';
 import { targetElements } from './mei-annotation-check';
 import { MeiSchemaRegistry } from './schema/mei-schema-registry.service';
@@ -14,6 +18,10 @@ export interface MeiAnnotationResult {
   attrs: Record<string, string>;
   /** The flags of the note after the edit (only for a note, `nc`). */
   flags?: string[];
+  /** A rule to store in the document: set when the dialog was applied with a scope wider than this element. `attrs` is then unchanged. */
+  rule?: MeiAnnotationRule;
+  /** All rules stored in the document after the edit; set only when a rule was switched off or deleted in the list. */
+  documentRules?: MeiAnnotationRule[];
 }
 
 /** The shapes of a neume component that can be picked by looking at them (see `mei-attribute-glyphs.ts`). */
@@ -57,6 +65,24 @@ export class MeiAnnotationDialogComponent implements OnInit {
   @Input() flagDefs: NoteFlagDef[] = [];
   /** The flags of the note before the edit. */
   @Input() flags: string[] = [];
+  /** The open document; with `place` it lets the dialog offer a rule for a wider scope and count what it reaches. */
+  @Input() root?: RootContainer;
+  /** Where the element is (syllable, line) and what "like this one" compares; see `scopeSubject`. */
+  @Input() place?: ScopeSubject;
+  /** Id for a rule made in this dialog. */
+  @Input() newRuleId = 'new-rule';
+  /** A copy of the rules stored in the document, for the list at the bottom. */
+  @Input() documentRules: MeiAnnotationRule[] = [];
+
+  /** `this` sets the attributes by hand on this element; the other values make a rule stored in the document. */
+  scope: 'this' | DocumentRuleScope = 'this';
+  like: RuleLike = 'any';
+  ruleName = '';
+  documentRulesChanged = false;
+  /** The section "More attributes and options" is open; see `opensMore`. */
+  moreOpen = false;
+  private handRows: Row[] = [];
+  private ruleRows: Row[] = [];
 
   /** The flags of the note as chosen in the dialog. */
   activeFlags: string[] = [];
@@ -87,6 +113,7 @@ export class MeiAnnotationDialogComponent implements OnInit {
     }
     this.catalog = this.registry.forProfile(this.profile?.schemaId, this.profile?.schemaExtensions);
     this.available = this.catalog ? attributesOf(this.catalog, this.element) : [];
+    this.moreOpen = this.opensMore;
     const prefix = this.element + '@';
     this.favorites = (this.profile?.favoriteAttributes ?? []).filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length));
     this.loading = false;
@@ -94,12 +121,99 @@ export class MeiAnnotationDialogComponent implements OnInit {
 
   get schemaLabel(): string { return this.catalog?.label ?? 'no schema'; }
 
+  // --- scope: this element by hand, or a rule stored in the document ---
+
+  /** A rule with a scope is offered for an element of the editor; not for an accidental and not without a document. */
+  get canScope(): boolean { return !!this.root && !!this.place && !this.elementName && this.scopes.length > 0; }
+  get scopes(): DocumentRuleScope[] { return this.place ? scopesOf(this.target, this.place) : []; }
+  get likes(): { key: RuleLike; label: string }[] { return this.place ? likeOptions(this.target, this.place) : []; }
+  scopeLabel(s: DocumentRuleScope): string { return SCOPE_LABELS[s]; }
+  get kindName(): string { return this.target === 'nc' ? 'note' : this.target; }
+  get ruleMode(): boolean { return this.canScope && this.scope !== 'this'; }
+
+  /** The buttons of "Apply to": the element itself, then the wider places. */
+  get scopeButtons(): { key: 'this' | DocumentRuleScope; label: string }[] {
+    return [
+      { key: 'this', label: `This ${this.kindName}` },
+      ...this.scopes.map(s => ({ key: s as 'this' | DocumentRuleScope, label: `In ${SCOPE_LABELS[s]}` }))
+    ];
+  }
+
+  /**
+   * The simple form shows the shapes of a note, its flags and "Apply to"; everything else is in "More attributes and options".
+   * The section starts open when it holds something the person has set (an attribute that no shape shows, a rule stored in the
+   * document) and when the simple form would be empty (a neume or a syllable has no shapes and no flags).
+   */
+  get opensMore(): boolean {
+    const shapeNames = new Set(this.shapeGroups.map(g => g.attr));
+    const hasShapesOrFlags = this.shapeGroups.length > 0 || this.showFlags;
+    return !hasShapesOrFlags || this.rows.some(r => !shapeNames.has(r.name)) || this.documentRules.length > 0;
+  }
+
+  setScope(s: 'this' | DocumentRuleScope): void {
+    if (s === this.scope) return;
+    if (this.scope === 'this') this.handRows = this.rows; else this.ruleRows = this.rows;
+    this.rows = s === 'this' ? this.handRows : this.ruleRows;
+    this.scope = s;
+    if (!this.likes.some(l => l.key === this.like)) this.like = 'any';
+  }
+
+  /** The attributes of the rows that have a value. */
+  private get filledAttrs(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const r of this.rows) if (r.value.trim() !== '') out[r.name] = r.value.trim();
+    return out;
+  }
+
+  /** The rule the dialog would store now (only in rule mode). */
+  get draftRule(): MeiAnnotationRule | undefined {
+    if (!this.ruleMode || !this.place || this.scope === 'this') return undefined;
+    return scopedRule({ id: this.newRuleId, target: this.target, scope: this.scope, like: this.like, attrs: this.filledAttrs, subject: this.place, name: this.ruleName });
+  }
+
+  get draftSentence(): string { const r = this.draftRule; return r ? describeRule(r) : ''; }
+
+  get draftProblem(): string {
+    const r = this.draftRule;
+    if (!r) return '';
+    if (Object.keys(r.set).length === 0) return 'Add at least one attribute with a value.';
+    return ruleProblem(r) ?? '';
+  }
+
+  private previewKey = '';
+  private previewCount = 0;
+  /** How many elements the rule would reach, counted in the open document (cached until the rule changes). */
+  get draftCount(): number {
+    const r = this.draftRule;
+    if (!r || !this.root || Object.keys(r.set).length === 0) return 0;
+    const key = JSON.stringify(r);
+    if (key !== this.previewKey) { this.previewKey = key; this.previewCount = previewRule(this.root, r, 0).count; }
+    return this.previewCount;
+  }
+
+  // --- rules already stored in the document ---
+
+  ruleSentence(r: MeiAnnotationRule): string { return describeRule(r); }
+  ruleProblemOf(r: MeiAnnotationRule): string { return ruleProblem(r) ?? ''; }
+
+  toggleDocumentRule(r: MeiAnnotationRule): void {
+    r.enabled = !r.enabled;
+    this.documentRulesChanged = true;
+  }
+
+  deleteDocumentRule(r: MeiAnnotationRule): void {
+    this.documentRules = this.documentRules.filter(x => x !== r);
+    this.documentRulesChanged = true;
+  }
+
   def(name: string): MeiAttrDef | undefined {
     return this.catalog ? findAttribute(this.catalog, this.element, name) : undefined;
   }
 
   issue(row: Row): AttrIssue | null {
     if (this.rows.filter(r => r.name === row.name).length > 1) return { level: 'error', message: `@${row.name} appears twice.` };
+    // A value of a rule may hold placeholders such as {pname}; it is only known when the rule runs.
+    if (this.ruleMode && row.value.includes('{')) return null;
     return checkAttribute(this.catalog, this.element, row.name, row.value, this.profile?.attributePolicy ?? 'warn');
   }
 
@@ -183,19 +297,25 @@ export class MeiAnnotationDialogComponent implements OnInit {
   get rowNames(): string[] { return this.rows.map(r => r.name); }
 
   get canApply(): boolean {
+    if (this.ruleMode && this.draftProblem) return false;
     return this.rows.every(r => r.value.trim() === '' || this.issue(r)?.level !== 'error');
   }
 
   apply(): void {
-    const out: Record<string, string> = {};
-    for (const r of this.rows) if (r.value.trim() !== '') out[r.name] = r.value.trim();
-    const result: MeiAnnotationResult = { attrs: out };
-    if (this.showFlags) result.flags = [...this.activeFlags];
+    let result: MeiAnnotationResult;
+    if (this.ruleMode) {
+      // A rule: the attributes of this element stay as they were.
+      result = { attrs: { ...this.attrs }, rule: this.draftRule };
+    } else {
+      result = { attrs: this.filledAttrs };
+      if (this.showFlags) result.flags = [...this.activeFlags];
+    }
+    if (this.documentRulesChanged) result.documentRules = this.documentRules;
     this.modal.close(result);
   }
 
-  /** Flags are offered for a note (not for an accidental, a neume or a syllable) when the project has any. */
-  get showFlags(): boolean { return this.target === 'nc' && !this.elementName && this.flagDefs.length > 0; }
+  /** Flags are offered for a note (not for an accidental, a neume or a syllable) when the project has any; a rule for a wider scope sets no flags. */
+  get showFlags(): boolean { return this.target === 'nc' && !this.elementName && this.flagDefs.length > 0 && !this.ruleMode; }
 
   isFlagOn(key: string): boolean { return this.activeFlags.includes(key); }
 

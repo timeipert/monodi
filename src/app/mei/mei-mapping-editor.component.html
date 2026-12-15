@@ -60,22 +60,16 @@
     }
 
     @if (activeProfile) {
-      <!-- ===== Three areas, each with its sections ===== -->
-      <ul class="nav nav-tabs mei-tabs px-3 pt-2" role="tablist">
-        @for (g of groups; track g.id) {
-          <li class="nav-item" role="presentation">
-            <button type="button" class="nav-link" role="tab" [class.active]="group.id === g.id" (click)="setGroup(g.id)">
-              <span class="fw-medium">{{ g.label }}</span>
-              @if (groupCount(g) !== null) { <span class="badge bg-secondary ms-1">{{ groupCount(g) }}</span> }
-            </button>
-          </li>
-        }
-      </ul>
-      @if (group.tabs.length > 1) {
-        <div class="mei-subtabs px-4 py-2">
-          @for (t of tabsOf(group); track t.id) {
-            <button type="button" class="btn btn-sm" [class.btn-primary]="tab === t.id" [class.btn-outline-secondary]="tab !== t.id" (click)="setTab(t.id)" [title]="t.hint">
-              {{ t.label }}@if (tabCount(t.id) !== null) { <span class="ms-1 opacity-75">{{ tabCount(t.id) }}</span> }
+      <!-- ===== Breadcrumb: the start page lists the sections, a click opens one ===== -->
+      @if (tab !== 'start') {
+        <div class="mei-crumbs d-flex align-items-center flex-wrap gap-2 px-4 pt-3" data-testid="mei-crumbs">
+          <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-testid="mei-back" (click)="setTab('start')">← MEI export</button>
+          <span class="text-muted">›</span>
+          <span class="fw-medium" data-testid="mei-crumb">{{ crumb }}</span>
+          @if (sectionChanged) {
+            <span class="badge text-bg-warning ms-2">changed</span>
+            <button type="button" class="btn btn-link btn-sm p-0" [class.text-danger]="armedSectionReset" data-testid="mei-section-reset" (click)="resetSection()">
+              {{ armedSectionReset ? 'Click again to reset this section to the default' : 'Reset to default' }}
             </button>
           }
         </div>
@@ -84,6 +78,11 @@
       <div class="row g-0">
         <!-- ===== Left: the active tab ===== -->
         <div class="col-12 border-end" [class.col-xxl-7]="showPreview">
+          <!-- Start page -->
+          @if (tab === 'start' && activeProfile) {
+            <app-mei-start-panel [profile]="activeProfile" (open)="openStart($event)" (reset)="resetStartRow($event)" (presetChange)="switchToPreset($event)" (preview)="setTab('written')"></app-mei-start-panel>
+          }
+
           <!-- General -->
           @if (tab === 'general') {
             <div class="p-4 mei-pane">
@@ -432,8 +431,16 @@
             <div class="row g-0 mei-pane">
               <!-- Pattern list -->
               <div class="col-12 col-md-4 p-3">
+                @if (shapeTemplates.length > 0) {
+                  <div class="small text-muted mb-1">Common shapes</div>
+                  <div class="d-flex flex-wrap gap-1 mb-2" data-testid="mei-shape-templates">
+                    @for (s of shapeTemplates; track s.id) {
+                      <button type="button" class="btn btn-sm btn-outline-secondary" [attr.data-shape]="s.id" [title]="s.pattern + ' → type=&quot;' + s.type + '&quot;'" (click)="addShapeTemplate(s)">+ {{ s.label }}</button>
+                    }
+                  </div>
+                }
                 <div class="input-group input-group-sm mb-2">
-                  <input type="text" class="form-control font-monospace" placeholder="New pattern, e.g. [*ud]" [(ngModel)]="newPatternCode" (keyup.enter)="addPatternRule()">
+                  <input type="text" class="form-control font-monospace" placeholder="Other shape, e.g. [*ud]" [(ngModel)]="newPatternCode" (keyup.enter)="addPatternRule()">
                   <button class="btn btn-outline-primary" (click)="addPatternRule()" [disabled]="!newPatternCode.trim()">Add</button>
                 </div>
                 @if (patternRules.length > 6) {

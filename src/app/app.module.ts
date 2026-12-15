@@ -30,6 +30,7 @@ import { MeiAnnotationDialogComponent } from './mei/mei-annotation-dialog.compon
 import { MeiAttrPickerComponent } from './mei/mei-attr-picker.component';
 import { MeiRulesPanelComponent } from './mei/mei-rules-panel.component';
 import { MeiWrittenPanelComponent } from './mei/mei-written-panel.component';
+import { MeiStartPanelComponent } from './mei/mei-start-panel.component';
 import { MeiSchemaPanelComponent } from './mei/mei-schema-panel.component';
 import { ComplexCommentComponent } from './complex-comment/complex-comment.component';
 import { ParatextCommentComponent } from './paratext-comment/paratext-comment.component';
@@ -73,6 +74,7 @@ import { SigleDialogComponent } from './source/sigle-dialog.component';
         MeiAttrPickerComponent,
         MeiRulesPanelComponent,
         MeiWrittenPanelComponent,
+        MeiStartPanelComponent,
         MeiSchemaPanelComponent,
         ParatextCommentComponent,
         ComplexCommentComponent,

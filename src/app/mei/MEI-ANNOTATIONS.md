@@ -1,6 +1,6 @@
 # MEI annotations and schema catalogs in Monodi-Zero
 
-State: 2026-12-15 (section 3 extended with generic conditions, value templates, actions and the rule builder, Phases 1 to 4 of the plan to make rules apply to any field of the place being tested; the rest of this document: state 2026-11-05). Baseline: commit `50b6aa1c` of `main` in the monorepo `monodi-platform` and the branch `feat/mei-review-workflow`, app `apps/monodi`; section 3 on the branch `feat/mei-rules-generic-conditions` (phase 1: commit `35423dad`).
+State: 2026-12-15 (section 3 extended with generic conditions, value templates, actions, the rule builder, "What is written?" and rules with a scope stored in the document, Phases 1 to 5 of the plan to make rules apply to any field of the place being tested; the rest of this document: state 2026-11-05). Baseline: commit `50b6aa1c` of `main` in the monorepo `monodi-platform` and the branch `feat/mei-review-workflow`, app `apps/monodi`; section 3 on the branch `feat/mei-rules-generic-conditions` (phase 1: commit `35423dad`).
 
 **What it is for.** MEI (Music Encoding Initiative, an XML standard for music) has many more attributes than the Monodi data model has fields. This document describes how a person adds MEI attributes to notes, neumes and syllables, either by hand in the editor or automatically by rules, and how those attributes are checked against an MEI schema.
 
@@ -12,6 +12,7 @@ State: 2026-12-15 (section 3 extended with generic conditions, value templates, 
 |---|---|
 | set an attribute on one note, neume or syllable | editor: right-click a note → *MEI attributes* (section 2) |
 | set an attribute everywhere a condition holds | Settings → MEI Mapping → Annotations → *Rules* (section 3) |
+| set an attribute on all notes like this one in a syllable, a line or the document, without leaving the editor | editor: right-click a note → *MEI attributes* → *Apply to* (section 3, "Rules with a scope") |
 | check a transcription: which notes carry an attribute or a flag, which lack one | editor: sidebar tab *MEI* → *Overview* (section 2, "Reviewing a whole document") |
 | see everything the export writes on a note, neume or syllable, and which setting it comes from | Settings → MEI Mapping → *What is written?* (section 3, "What is written?") |
 | make a flag (for example V for virga) write an MEI attribute | Settings → MEI Mapping → Annotations → *Flags* (section 2, "Flags and MEI attributes") |
@@ -22,6 +23,10 @@ State: 2026-12-15 (section 3 extended with generic conditions, value templates, 
 **The MEI Mapping page.** It has three areas: *Export format* (sections *Structure*, *Levels* (which element each level of the music becomes; state 2026-11-05, see `MEI-EXPORT-STRUCTURE.md`), *Elements*, *Header* with the publication data), *Annotations* (*Flags*, *Patterns*, *Rules*) and *Schema*. The profile (select, "…" menu for new, duplicate, rename, import, export, reset, delete) and the *Result* preview are in the top row; the checks are one line that opens to the list of problems.
 
 **Flat, sharp and natural.** A Monodi note of type Flat, Sharp or Natural is not a note of the melody. The export writes it as `<accid accid="f|s|n" ploc="…" oloc="…"/>` in the syllable, between the neumes, in the default and in the schema-conformant structure (profile option `accidentals`, switch *Flat, sharp and natural as &lt;accid&gt;* in Export format → Structure; the element name and its attributes are set in Export format → Levels → Accidental, state 2026-11-05). Switched off, it is written as a note `<nc>` with pitch, as in Monodi-Zero 0.9.1. Attributes set by hand on the accidental's note are written to its `accid`; the right-click menu, the dialog and the MEI tab of the sidebar then speak of the `accid` (and show no neume), and the tab lists its generated `accid`, `ploc` and `oloc`.
+
+**The start page of the settings (state 2026-12-15).** Settings → MEI Mapping opens a list, not a tab bar. Each row is one section with what it is set to (the real element names, flags, rules), an arrow example when it is empty, and an *Open* button; a click on the row opens it. Rows are grouped as *File structure* (Structure, Element names, Note attributes, File header), *Extra MEI on notes* (Flags, Neume shapes, Rules) and *Checks* (Schema). An open section shows a breadcrumb *← MEI export › Section* with the way back; there are no other tab bars. The line *Preset* switches to the built-in profile of a preset (`MEI_PRESETS`); it overwrites nothing, the profile that was active stays in the profile list. The header shows *N of 5 changed from the default*: a row with a default (Structure, Element names, Note attributes, File header, Schema) is *changed* when its fields differ from the baseline, which is the preset of a built-in profile (`presetId`) and `defaultMeiProfile()` for every other one; a field that is left unset counts as its documented default. *Reset* on a row (two clicks) and *Reset to default* in the open section put only that row's fields back; flags, neume shapes and rules are additions of the project, have no default and are never reset. *Preview a note* opens *What is written?* (below), which is a view and no setting. Logic: `packages/core/src/mei/start-rows.ts` (`startRows`, `rowChanged`, `resetRow`, test `start-rows.test.ts`); screen: `mei/mei-start-panel.component.*`; the sections themselves are unchanged (state 2026-12-15). Checked by the click counts in `scripts/mei-settings-start-e2e.mjs`: open a section and return is 2 clicks, change the header level and see *1 of 5 changed* is 3 clicks (limit 4), reset a row is 2 clicks, switch the preset is 1.
+
+**Templates (state 2026-12-15).** *New rule* opens a short gallery before the builder: (1) set an attribute on every note with a pitch (`pitch G4 → tilt="s"`), (2) set an attribute on a neume shape, (3) write notes of a type under another element name, (4) leave out notes of a type, (5) set a label from the syllable text, and *Empty rule* for the full builder. A template asks for at most three values, each starting with its own example, and makes an ordinary rule (`MeiAnnotationRule`); the export knows nothing about templates, so what is written depends on the rule only. *Neume shapes* lists the common shapes as one-click buttons (Clivis `[*d]`, Podatus `[*u]`, Torculus `[*ud]`, Porrectus `[*du]`, Scandicus `[*uu]`), each a pattern rule with `@type` on the neume; a shape that has a rule is not offered again. *Flags* already offered the standard neume forms of MEI as `+ virga` buttons. The data and the builders are in `packages/core/src/mei/templates.ts` (test `templates.test.ts`); the gallery is in `mei/mei-rules-panel.component.*`, the shape buttons in the mapping editor. Checked by `scripts/mei-settings-start-e2e.mjs`: a rule from a template is 4 clicks and no typing (limit 5 clicks and one typed value), a standard flag 2 clicks (limit 3), a common shape 2 clicks.
 
 ## 1. Terms and precedence
 
@@ -38,14 +43,17 @@ Attributes reach an element in this order; a later source overrides an earlier o
 1. entity mapping (and `con="g"` after a gap between groups of a neume);
 2. note flags (`meiTag`, `mei` of a flag);
 3. pattern rules (*Patterns* tab, "transcription equivalents");
-4. annotation rules (*Rules* tab), in list order;
-5. attributes set by hand in the editor.
+4. annotation rules of the profile (*Rules* tab), in list order;
+5. annotation rules stored in the document (made in the dialog with a scope, section 3), in list order;
+6. attributes set by hand in the editor.
 
 `xml:id` is written by the export and can never be set by an annotation.
 
 ## 2. By hand in the editor
 
 Right-click a note → **MEI attributes** → *On this note (nc)*, *On its neume*, or *On its syllable*. The dialog offers the attributes the active schema allows for that element (name search, description, value suggestions) and checks each value. An attribute the schema does not know can still be added: it is a warning, or an error when *Strict* is on (section 4). The syllable context menu has the same entry for the syllable.
+
+**The simple form of the dialog (state 2026-12-15).** The dialog opens with three things only: the *shapes* of a note (tilt, curve, stroke length, connection, angled, hooked, ligated, as drawings), the *flags* of the note, and *Apply to* (buttons *This note*, *In this syllable*, *In this line*, *In this document*, see section 3). Everything else is behind the closed section *More attributes and options*: the schema line, the attribute rows, the attribute picker and favourites, the attributes the export generates, the name of a rule, the rules stored in the document and the attributes set by rules. The section opens by itself when it holds something that is set: an attribute that no shape shows, or a rule stored in the document; and when the simple form would be empty (a neume or a syllable has no shapes and no flags). Opening a note that has only shape attributes keeps it closed. Checked by the click counts in `scripts/mei-document-rules-e2e.mjs`: a shape on one note is 2 clicks after the dialog is open (limit 3); a rule for all notes with this pitch in this line is 4 clicks (limit 5).
 
 Storage: `Note.meiAttrs` (on `nc`), `Note.meiNeumeAttrs` (on the `neume`; held by the neume's first note, because the editor splits and joins ligature groups), `Syllable.meiAttrs` (see `types/model.ts`). The fields are optional; files without them are unchanged. They travel through the Monodi JSON export and import like the other note fields.
 
@@ -133,6 +141,14 @@ Below, *Matches n places in the preview document* counts the places and lists up
 
 Rules are evaluated once per document by `buildAnnotationIndex` (`packages/core/src/mei/annotations.ts`) and merged by the emitter. They work in the headless export (`scripts/export-mei-batch.mjs`) because they are part of the profile.
 
+**Rules with a scope, stored in the document (state 2026-12-15).** The dialog *MEI attributes* (section 2) has the choice *Apply to* (four buttons): *This note* (default: the attributes are set by hand, as before) or *In this syllable / this line / this document*, with *that are* (shown next to the buttons while a wider place is chosen) any note, a note with the same pitch, or a note of the same type. A neume offers *any neume* and *a neume with the same pattern*; a syllable offers the line and the document as scope and *any syllable* or *a syllable with the same text*. With a wider scope the shapes and the rows in *More* are the attributes of a new rule (values may use the placeholders above); the dialog shows the rule as a sentence and counts the elements it reaches in the open document; *Apply* stores the rule and leaves the attributes of the note as they are. A name is made from what the rule does (`Set @tilt on a note with pitch G4 in this line`) and can be changed in *More*. No flags are set in this mode, and no rule is offered for an accidental (`accid`).
+
+- **What is stored.** An ordinary annotation rule (`MeiAnnotationRule`) in `RootContainer.meiRules` of the document (type in `types/model.ts` and, as a structural copy, `packages/core/src/document/model.ts`). The place is a condition: `syllable.uuid is <id>` for a syllable, `line.uuid is <id>` for a line, none for the document; "like this one" is a second condition (`note.pitch`, `note.type`, `neume.pattern`, `syllable.text`). The rule travels with the document (Monodi JSON, undo history, autosave) like `meiAttrs`. Rules of one document are not shared with other documents; a rule that should apply everywhere belongs in the profile (Settings → *Rules*).
+- **Order.** `rulesOfDocument` (`packages/core/src/mei/annotations.ts`) puts the rules of the profile first and the rules of the document after them, so a rule of the document wins over a rule of the profile; attributes set by hand win over both. `buildAnnotationIndex` does this for every reader: the export button, the headless export (`scripts/export-mei-batch.mjs` reads the whole document JSON and calls the same `emitMei`), the MEI tab of the sidebar, the Overview and the marks in the staff.
+- **Managing them.** The dialog lists the rules stored in the document under *Rules stored in this document*; there each can be switched off or deleted (applied with *Apply*). The settings page has no open document, so its tabs *Rules* and *What is written?* list the rules of the profile only. A rule of the document is not checked against the schema by the checks of the settings page; the dialog shows a rule that cannot run (for example a placeholder that names no field) with the reason, and the export skips it.
+- **Limits.** The scope is an id: a rule for a syllable or a line stops reaching it when the syllable or the line is deleted, and a split or join of a line gives the parts new ids (open, state 2026-12-15, a rule for "the third syllable of every line" is a rule of the profile with the field `syllable.indexInLine`).
+- **Code.** `packages/core/src/mei/scoped-rule.ts` (`scopeSubject`, `scopesOf`, `likeOptions`, `scopedRule`), `mei/mei-annotation-dialog.component.*` (the choice and the list), `notes/notes.component.ts` (`openMeiAttributes` stores the result), `mei/mei-annotation-context.ts` (the open document), `document/document.component.ts` (sets it).
+
 ## 4. Schemas
 
 The editor never evaluates a RelaxNG schema at edit time. It reads a **schema catalog** (`packages/core/src/mei/schema-catalog.ts`), produced from a RelaxNG file by `schema/rng-to-catalog.ts`. The parser follows attribute classes (`att.*`), content models (`model.*`) and data types, including unions such as `oct` (an integer 0–9 or the word `unknown`).
@@ -162,9 +178,11 @@ node scripts/build-mei-catalog.mjs src/app/mei/mei-all.rng src/assets/mei/mei-5.
 | Check | Command |
 |---|---|
 | unit tests: catalog, RelaxNG parser, rules, emitter, carry-over of annotations | `npm run test:ci` (specs `mei/schema/rng-to-catalog.spec.ts`, `mei/mei-annotations.spec.ts`, `mei/mei-annotation-rules.spec.ts`, `mei/mei-annotation-check.spec.ts`, `mei/mei-rule-builder.spec.ts`, `mei/mei-rules-panel.component.spec.ts`, `mei/mei-written-panel.component.spec.ts`) |
-| unit tests without a DOM: fields, generic conditions, value templates, equality with the earlier engine for rules without generic conditions | in `packages/core`: `npm test` (`src/mei/rule-fields.test.ts`, `src/mei/annotations.test.ts`, `src/mei/effects.test.ts`) |
-| unit tests: MEI tab (sources, Overview, highlighting, bulk actions, flags in the dialog) | `npm run test:ci` (specs `mei/mei-review.spec.ts`, `mei/mei-selection.spec.ts`, `mei/mei-annotation-dialog.component.spec.ts`) |
+| unit tests without a DOM: fields, generic conditions, value templates, equality with the earlier engine for rules without generic conditions | in `packages/core`: `npm test` (`src/mei/rule-fields.test.ts`, `src/mei/annotations.test.ts`, `src/mei/scoped-rule.test.ts`, `src/mei/effects.test.ts`) |
+| unit tests: MEI tab (sources, Overview, highlighting, bulk actions, flags in the dialog) | `npm run test:ci` (specs `mei/mei-review.spec.ts`, `mei/mei-selection.spec.ts`, `mei/mei-annotation-dialog.component.spec.ts` (also the scope switch)) |
 | end to end: Rules tab, Schema tab, right-click dialog | build, serve, then `node scripts/mei-annotations-e2e.mjs --url http://localhost:4299` |
+| end to end: start page, breadcrumb, changed, reset, preset, templates (with click counts) | build, serve, then `node scripts/mei-settings-start-e2e.mjs --url http://localhost:4299` |
+| end to end: scope switch of the dialog, rule stored in the document and deleted again | serve, then `node scripts/mei-document-rules-e2e.mjs --url http://localhost:4299` (`--shot <file.png>` saves a picture of the dialog) |
 
 ## 6. Files
 
@@ -181,12 +199,15 @@ node scripts/build-mei-catalog.mjs src/app/mei/mei-all.rng src/assets/mei/mei-5.
 | `mei/mei-rule-builder.ts` | menus and wording of the rule builder: fields by level, operators per field, `describeRule` (state 2026-12-15) |
 | `mei/mei-rules-panel.component.*` | the rule list and the builder |
 | `mei/mei-annotation-check.ts` | report of rule and annotation problems against a catalog (attributes, and the element name of an action `element`) |
-| `mei/mei-annotation-dialog.component.*` | the right-click dialog (attributes, shapes, flags of the note) |
+| `packages/core/src/mei/scoped-rule.ts` | rules made in the dialog with a scope: subject, scopes, "like this one", the rule (state 2026-12-15) |
+| `mei/mei-annotation-dialog.component.*` | the right-click dialog (attributes, shapes, flags of the note, scope, rules stored in the document) |
 | `mei/mei-selection.ts` | Note view of the MEI tab: what the export writes on the selected note, its neume and its syllable |
 | `mei/mei-review.ts` | Overview of the MEI tab: every place with its attributes and their sources, counts, lenses, bulk actions (authoritative for the sources) |
 | `mei/mei-view-prefs.ts` | display choices, marks of rules, highlighted notes, colours of the sources |
 | `document/document.component.*` | the MEI tab (search for `mei`) |
-| `mei/mei-rules-panel.component.*`, `mei/mei-schema-panel.component.*` | the settings tabs |
+| `mei/mei-rules-panel.component.*`, `mei/mei-schema-panel.component.*` | the settings sections |
+| `packages/core/src/mei/templates.ts` | rule and shape templates (data and builders) |
+| `mei/mei-start-panel.component.*`, `packages/core/src/mei/start-rows.ts` | the start page of the settings: rows, *changed*, reset |
 | `packages/core/src/mei/emitter.ts` | applies the annotations (search for `annotations`) |
 | `packages/core/src/document/flag-patterns.ts` | `compileNeumeQuery`: pattern matching shared with the flag tool |
 

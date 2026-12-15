@@ -37,6 +37,15 @@ const clickByText = async (selector, text) => {
   return ok;
 };
 
+/** Opens a section of the MEI settings from the start page (back to the list first when a section is open). */
+const openSection = async (row) => {
+  await page.evaluate(() => document.querySelector('[data-testid="mei-back"]')?.click());
+  await tick(200);
+  const ok = await page.evaluate((row) => { const el = document.querySelector(`[data-row="${row}"]`); if (!el) return false; el.click(); return true; }, row);
+  if (!ok) fail(`no start row "${row}"`);
+  await tick(300);
+};
+
 /** Context-menu entries react to a real mouse press, not to element.click(). */
 const clickMenu = async (text) => {
   const h = await page.evaluateHandle((text) => [...document.querySelectorAll('.custom-context-menu .menu-item')].find((e) => e.textContent.trim().startsWith(text)), text);
@@ -53,10 +62,10 @@ try {
   await page.goto(BASE + '/#/settings?tab=mei', { waitUntil: 'networkidle0' });
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForSelector('app-mei-mapping-editor', { timeout: 20000 });
-  await clickByText('app-mei-mapping-editor button.nav-link', 'Annotations');
-  await clickByText('app-mei-mapping-editor .mei-subtabs button', 'Rules');
+  await openSection('rules');
   await page.waitForSelector('app-mei-rules-panel', { timeout: 5000 });
   await clickByText('app-mei-rules-panel button', 'New rule');
+  await clickByText('app-mei-rules-panel .mei-gallery button', 'Empty rule');
   await page.waitForSelector('app-mei-rules-panel input.form-control-sm', { timeout: 5000 });
   const neume = await page.$('app-mei-rules-panel input[placeholder="any neume"]');
   await neume.type('[*u]');
@@ -79,20 +88,18 @@ try {
   if (/not one of: n, e, s, w/.test(afterGood)) fail('a valid @tilt value is still reported');
 
   // ---- settings: the three areas; the header section carries the publication data --------------
-  await clickByText('app-mei-mapping-editor button.nav-link', 'Export format');
-  await clickByText('app-mei-mapping-editor .mei-subtabs button', 'Header');
+  await openSection('header');
   if (!(await page.$eval('app-mei-mapping-editor', (e) => /Publication data/.test(e.textContent) && /Header level/.test(e.textContent)))) fail('the Header section does not show the header level and the publication data');
   if ((await page.$$('#publicationSettings')).length !== 1) fail('the publication data is not shown exactly once');
 
   // ---- settings: Schema tab ------------------------------------------------------------------
-  await clickByText('app-mei-mapping-editor button.nav-link', 'Schema');
+  await openSection('schema');
   await page.waitForSelector('app-mei-schema-panel select', { timeout: 5000 });
   await page.waitForFunction(() => document.querySelectorAll('app-mei-schema-panel select option').length >= 2, { timeout: 15000 })
     .catch(() => fail('the schema list has fewer than two entries (bundled schema not loaded?)'));
 
   // ---- settings: Note flags tab, connection to the MEI vocabulary ------------------------------
-  await clickByText('app-mei-mapping-editor button.nav-link', 'Annotations');
-  await clickByText('app-mei-mapping-editor .mei-subtabs button', 'Flags');
+  await openSection('flags');
   await page.waitForSelector('#flagLabel', { timeout: 5000 });
   await (await page.$('#flagLabel')).type('Virga');
   await clickByText('app-mei-mapping-editor button', 'Add flag');
@@ -117,6 +124,8 @@ try {
     await clickMenu('MEI attributes');
     await clickMenu('On this note');
     await page.waitForSelector('app-mei-annotation-dialog', { timeout: 5000 });
+    await page.evaluate(() => document.querySelector('[data-testid="mei-more"]').click()); // attributes and the schema are in "More"
+    await tick(300);
     await page.waitForFunction(() => /Schema: MEI 5\.0/.test(document.querySelector('app-mei-annotation-dialog')?.textContent ?? ''), { timeout: 15000 })
       .catch(() => fail('the dialog did not list schema attributes'));
     const name = await page.$('app-mei-annotation-dialog app-mei-attr-picker input');

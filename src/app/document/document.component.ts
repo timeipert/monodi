@@ -38,7 +38,7 @@ import { PdfExportService, PdfDocJob } from '../pdf-export.service';
 import { PdfDialogLauncher } from '../pdf-export-dialog.component';
 import { FileSystemService } from '../file-system.service';
 
-import { getActiveMeiProfile } from '../mei/mei-annotation-context';
+import { getActiveMeiProfile, getActiveMeiDocument, setActiveMeiDocument } from '../mei/mei-annotation-context';
 import { AttrGroup, AttrRow, NoteSelection, findFocusedNote, selectionAnnotations } from '../mei/mei-selection';
 import { MeiViewPrefs, getMeiViewPrefs, setMeiViewPrefs, setMeiRuleMarks, setMeiLensMarks } from '../mei/mei-view-prefs';
 import { ReviewPlace, flagFor, lensElement } from '../mei/mei-review';
@@ -91,6 +91,7 @@ export class DocumentComponent implements OnInit, DoCheck {
   get cont(): VM.RootContainer | undefined { return this._cont; }
   set cont(v: VM.RootContainer | undefined) {
     this._cont = v;
+    setActiveMeiDocument(v);
     if (v) {
       this.dragState.setRootData(v);
       this.applyPendingFocus();
@@ -739,7 +740,7 @@ export class DocumentComponent implements OnInit, DoCheck {
     if (this.sidebarTab !== 'mei' || !this.cont) return undefined;
     const profile = getActiveMeiProfile();
     const sel = findFocusedNote(this.cont);
-    const key = sel ? JSON.stringify([sel.note.uuid, sel.syllable, profile, this.sourceSigle, getNoteFlagDefs()]) : '';
+    const key = sel ? JSON.stringify([sel.note.uuid, sel.syllable, profile, this.sourceSigle, getNoteFlagDefs(), this.cont.meiRules]) : '';
     if (this.meiCache && this.meiCache.key === key) return this.meiCache.value;
     const value = sel ? selectionAnnotations(this.cont, profile?.annotationRules, this.sourceSigle, profile) : undefined;
     this.meiCache = { key, value };
@@ -874,7 +875,8 @@ export class DocumentComponent implements OnInit, DoCheck {
     if (now - this.meiMarksAt < 600) return;
     this.meiMarksAt = now;
     const rules = getActiveMeiProfile()?.annotationRules;
-    if (!this.cont || !this.meiPrefs.markInStaff || !rules || !rules.some(r => r.enabled)) { setMeiRuleMarks(new Set(), new Set()); return; }
+    const documentRules = this.cont?.meiRules ?? [];
+    if (!this.cont || !this.meiPrefs.markInStaff || (!rules?.some(r => r.enabled) && !documentRules.some(r => r.enabled))) { setMeiRuleMarks(new Set(), new Set()); return; }
     const idx = buildAnnotationIndex(this.cont, rules, this.sourceSigle);
     const notes = new Set<string>([...idx.nc.keys(), ...idx.neume.keys()]);
     const sylls = new Set<string>(idx.syllable.keys());
@@ -2075,6 +2077,7 @@ export class DocumentComponent implements OnInit, DoCheck {
   }
 
   ngOnDestroy(): void {
+    if (getActiveMeiDocument() === this._cont) setActiveMeiDocument(undefined);
     this.stopSplitDrag?.();
     if (this.isDraggingSplitter) this.onSplitEnd();
     this.manuscriptView.unregister(this.manuscriptViewContext);

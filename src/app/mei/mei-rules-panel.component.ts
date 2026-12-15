@@ -3,7 +3,7 @@ import * as VM from '../types/model';
 import {
   AnnotationTarget, ConditionOperator, MODES_OF_TARGET, MeiAnnotationRule, MeiLevelMode, MeiMappingProfileV2, RULE_FIELDS, TEMPLATE_FUNCTIONS,
   conditionProblem, fieldConditionProblem, fieldDef, previewRule, ruleProblem, withGenericConditions, AttrIssue, MeiAttrDef, MeiSchemaCatalog,
-  attributesOf, checkAttribute, FieldCondition
+  attributesOf, checkAttribute, FieldCondition, RULE_TEMPLATES, RuleTemplate, ruleFromTemplate, ruleTemplateProblem
 } from '@monodi/core/mei';
 import { ConditionPreset, LEVEL_TITLES, describeRule, fieldGroups, needsValue, newCondition, operatorsFor, withField, withOperator } from './mei-rule-builder';
 import { newAnnotationRule } from './mei-annotation-rules';
@@ -99,7 +99,48 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
 
   select(id: string): void { this.selectedId = id; this.normalizeSelected(); }
 
+  // --- Templates behind "New rule" ---
+  /** The gallery of templates is open (it opens with "New rule" and closes when a rule is made). */
+  galleryOpen = false;
+  readonly templates = RULE_TEMPLATES;
+  /** The template whose values are being filled in. */
+  pickedTemplate: RuleTemplate | null = null;
+  templateValues: Record<string, string> = {};
+
+  /** "New rule": a short gallery first; the empty rule is the last card. */
+  openGallery(): void {
+    this.galleryOpen = true;
+    this.pickedTemplate = null;
+  }
+
+  closeGallery(): void {
+    this.galleryOpen = false;
+    this.pickedTemplate = null;
+  }
+
+  /** A card was clicked: a template without values makes its rule at once, the others ask for their values first. */
+  pickTemplate(t: RuleTemplate): void {
+    if (t.params.length === 0) { this.pickedTemplate = t; this.createFromTemplate(); return; }
+    this.pickedTemplate = t;
+    this.templateValues = Object.fromEntries(t.params.map(p => [p.key, p.value]));
+  }
+
+  get templateHint(): string | null {
+    return this.pickedTemplate ? ruleTemplateProblem(this.pickedTemplate, this.templateValues) : null;
+  }
+
+  createFromTemplate(): void {
+    const t = this.pickedTemplate;
+    if (!t || this.templateHint) return;
+    const r = ruleFromTemplate(t, this.templateValues, newAnnotationRule().id);
+    this.rules.push(r);
+    this.selectedId = r.id;
+    this.closeGallery();
+    this.touch();
+  }
+
   add(): void {
+    this.closeGallery();
     const r = newAnnotationRule();
     this.rules.push(r);
     this.selectedId = r.id;

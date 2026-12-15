@@ -190,3 +190,7 @@ button:disabled, .btn:disabled, .btn.disabled, [disabled] { cursor: not-allowed;
 .mei-flag-btn.on { border-color: var(--mei-flag); }
 .mei-flag-btn.on .mei-flag-writes { color: var(--mei-flag); }
 .mei-flag-hint { color: var(--mei-flag); }
+
+/* Gallery of templates behind "New rule" and "Neume shapes" in the MEI settings (state 2026-12-15). */
+.mei-gallery .mei-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: #fff; border: 1px solid #dee2e6; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+.mei-gallery .mei-card:hover { background: #f6f9ff; border-color: #9ec5fe; }

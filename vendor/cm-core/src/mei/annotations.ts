@@ -190,10 +190,19 @@ export function matchRule(root: VM.RootContainer, rule: MeiAnnotationRule, sigle
   return hits;
 }
 
-/** Evaluates the rules (those enabled and valid for `sigle`) in order into the attributes per element. */
+/** The rules that apply to a document, in the order they are evaluated: those of the profile, then those stored in the document (`RootContainer.meiRules`). */
+export function rulesOfDocument(root: VM.RootContainer, profileRules: MeiAnnotationRule[] | undefined): MeiAnnotationRule[] {
+  return [...(profileRules ?? []), ...(root.meiRules ?? [])];
+}
+
+/**
+ * Evaluates the rules (those enabled and valid for `sigle`) in order into the attributes per element. `rules` are the
+ * rules of the profile; the rules stored in the document follow them (see `rulesOfDocument`), so a later rule of the
+ * document wins over an earlier one of the profile.
+ */
 export function buildAnnotationIndex(root: VM.RootContainer, rules: MeiAnnotationRule[] | undefined, sigle?: string): AnnotationIndex {
   const index = emptyIndex();
-  for (const rule of rules ?? []) {
+  for (const rule of rulesOfDocument(root, rules)) {
     if (!rule.enabled || (rule.sigle && rule.sigle !== sigle)) continue;
     // Skipped like a rule with a bad condition: a placeholder that names no field would write its own text into the MEI,
     // and an action that cannot run would write something the person did not ask for.

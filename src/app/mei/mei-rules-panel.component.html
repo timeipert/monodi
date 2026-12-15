@@ -8,7 +8,34 @@
 <div class="row g-0 mei-pane">
   <!-- Rule list -->
   <div class="col-12 col-md-4 p-3">
-    <button class="btn btn-sm btn-outline-primary mb-2" (click)="add()">New rule</button>
+    <button class="btn btn-sm btn-outline-primary mb-2" data-testid="mei-new-rule" (click)="galleryOpen ? closeGallery() : openGallery()">{{ galleryOpen ? 'Cancel' : 'New rule' }}</button>
+    @if (galleryOpen) {
+      <div class="mei-gallery border rounded p-2 mb-3" data-testid="mei-rule-gallery">
+        @if (!pickedTemplate) {
+          @for (t of templates; track t.id) {
+            <button type="button" class="mei-card" [attr.data-template]="t.id" (click)="pickTemplate(t)">
+              <span class="fw-medium">{{ t.title }}</span>
+              <code class="small text-muted">{{ t.example }}</code>
+            </button>
+          }
+          <button type="button" class="mei-card" data-template="empty" (click)="add()">
+            <span class="fw-medium">Empty rule</span>
+            <span class="small text-muted">all conditions and actions</span>
+          </button>
+        } @else {
+          <div class="fw-medium mb-1">{{ pickedTemplate.title }}</div>
+          @for (p of pickedTemplate.params; track p.key) {
+            <label class="form-label small mb-0 mt-1" [for]="'tpl-' + p.key">{{ p.label }}@if (p.hint) { <span class="text-muted"> · {{ p.hint }}</span> }</label>
+            <input class="form-control form-control-sm font-monospace" [id]="'tpl-' + p.key" [attr.data-param]="p.key" [(ngModel)]="templateValues[p.key]" (keyup.enter)="createFromTemplate()">
+          }
+          <div class="d-flex gap-2 mt-2">
+            <button type="button" class="btn btn-sm btn-primary" data-testid="mei-template-create" [disabled]="!!templateHint" (click)="createFromTemplate()">Create rule</button>
+            <button type="button" class="btn btn-sm btn-link" (click)="pickedTemplate = null">Back</button>
+          </div>
+          @if (templateHint) { <div class="small text-danger mt-1">{{ templateHint }}</div> }
+        }
+      </div>
+    }
     <ul class="entity-tree">
       @for (r of rules; track r.id) {
         <li>

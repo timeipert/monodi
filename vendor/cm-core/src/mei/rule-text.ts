@@ -16,11 +16,16 @@ const SHORT: Record<ConditionOperator, string> = {
   lt: 'is less than', lte: 'is at most', gt: 'is greater than', gte: 'is at least', isSet: 'has a value', isNotSet: 'has no value'
 };
 
+/** An id is shown by its first eight characters, so a rule made for one line or syllable stays readable. */
+function shown(field: string, value: string): string {
+  return field.endsWith('.uuid') && value.length > 8 ? `${value.slice(0, 8)}…` : value;
+}
+
 /** "pitch matches "G4"" */
 export function describeCondition(c: FieldCondition): string {
   const label = (fieldDef(c.field)?.label ?? c.field).toLowerCase();
   const op = SHORT[c.op] ?? c.op;
-  return conditionNeedsValue(c.op) ? `${label} ${op} "${c.value ?? ''}"` : `${label} ${op}`;
+  return conditionNeedsValue(c.op) ? `${label} ${op} "${shown(c.field, String(c.value ?? ''))}"` : `${label} ${op}`;
 }
 
 /** The conditions of a rule as short phrases, for example `["syllable text matches \"^ky\"", "pitch is \"G4\""]`; empty when the rule applies everywhere. */

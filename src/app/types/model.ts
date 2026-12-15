@@ -3,6 +3,7 @@ import { v4 as UUID } from "uuid";
 import * as LDP from 'lodash/fp';
 import * as _ from 'lodash';
 import { canonicalStatus } from './formteil-status';
+import type { MeiAnnotationRule } from '@monodi/core/mei';
 
 export enum ContainerKind {
   FormteilContainer = "FormteilContainer",
@@ -49,6 +50,9 @@ export interface RootContainer {
   annotationRegions?: AnnotationRegion[];
   annotationItems?: AnnotationItem[];
   equivalents?: EquivalentMetadata[];
+
+  /** MEI annotation rules stored in this document (made in the dialog "MEI attributes"); the MEI export applies them after the rules of the profile. */
+  meiRules?: MeiAnnotationRule[];
 }
 
 export interface AnnotationRegion {

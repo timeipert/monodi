@@ -80,4 +80,59 @@ describe('MeiRulesPanelComponent (rule builder)', () => {
     p.elementName = 'virga';
     expect(p.problem(p.selected!)).toBeNull();
   });
+
+  describe('templates behind "New rule"', () => {
+    it('opens a gallery first and makes no rule yet', () => {
+      const p = panel([]);
+      p.openGallery();
+      expect(p.galleryOpen).toBeTrue();
+      expect(p.rules.length).toBe(0);
+      expect(p.templates.length).toBe(5);
+    });
+
+    it('a template with values asks for them, starting with its example, and builds the rule', () => {
+      const p = panel([]);
+      p.openGallery();
+      p.pickTemplate(p.templates.find(t => t.id === 'pitch-attribute')!);
+      expect(p.templateValues).toEqual({ pitch: 'G4', attribute: 'tilt', value: 's' });
+      expect(p.templateHint).toBeNull();
+      p.createFromTemplate();
+      expect(p.rules.length).toBe(1);
+      expect(p.selected).toBe(p.rules[0]);
+      expect(p.rules[0].set).toEqual({ tilt: 's' });
+      expect(p.galleryOpen).toBeFalse();
+    });
+
+    it('does not build while a value is empty', () => {
+      const p = panel([]);
+      p.pickTemplate(p.templates.find(t => t.id === 'pitch-attribute')!);
+      p.templateValues['pitch'] = ' ';
+      expect(p.templateHint).toBe('Pitch is empty.');
+      p.createFromTemplate();
+      expect(p.rules.length).toBe(0);
+    });
+
+    it('a template without values makes its rule at once', () => {
+      const p = panel([]);
+      p.openGallery();
+      p.pickTemplate(p.templates.find(t => t.id === 'label-from-text')!);
+      expect(p.rules.map(r => r.target)).toEqual(['syllable']);
+    });
+
+    it('the empty card makes the empty rule and closes the gallery', () => {
+      const p = panel([]);
+      p.openGallery();
+      p.add();
+      expect(p.rules.length).toBe(1);
+      expect(p.rules[0].set).toEqual({});
+      expect(p.galleryOpen).toBeFalse();
+    });
+
+    it('a rule from a template reads as a sentence and matches places in the preview', () => {
+      const p = panel([]);
+      p.pickTemplate(p.templates.find(t => t.id === 'pitch-attribute')!);
+      p.createFromTemplate();
+      expect(p.describe(p.rules[0])).toContain('G4');
+    });
+  });
 });

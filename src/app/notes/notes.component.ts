@@ -24,13 +24,13 @@ import { ReplaySubject, Subscription } from 'rxjs';
 import { UndoService } from '../undoService';
 import { NoteFlagDef, flagDefsOf, flagForShortcutKey, flagShortcutKey, getNoteFlagDefs, extractPattern } from '@monodi/core/document';
 import { MeiAnnotationDialogComponent, MeiAnnotationResult } from '../mei/mei-annotation-dialog.component';
-import { accidentalName, firstNoteOf, isAccidentalType, setHandAttr, AnnotationTarget } from '@monodi/core/mei';
+import { accidentalName, firstNoteOf, isAccidentalType, scopeSubject, setHandAttr, AnnotationTarget } from '@monodi/core/mei';
 import { getMeiViewPrefs, meiLens, meiRuleMarks, meiViewChanges$, MEI_SOURCE_COLOR } from '../mei/mei-view-prefs';
 import { attributeGlyphs, linkedPairs, linkPath } from '../mei/mei-attribute-glyphs';
 import type { AttrGlyph } from '../mei/mei-attribute-glyphs';
 import { getSpreadVoices, voiceSpreadChanges$ } from './voice-spread-prefs';
 import { generatedAttrs } from '../mei/mei-selection';
-import { getActiveMeiProfile } from '../mei/mei-annotation-context';
+import { getActiveMeiDocument, getActiveMeiProfile } from '../mei/mei-annotation-context';
 import { ContextMenuItem, ContextMenuService } from '../context-menu/context-menu.service';
 import { Router } from '@angular/router';
 import { SearchExecService } from '../search/search-exec.service';
@@ -1113,6 +1113,14 @@ export class NotesComponent implements OnDestroy, OnInit, OnChanges, Focusable, 
     ref.componentInstance.target = target;
     if (target === 'nc' && note && this.isAccid(note)) ref.componentInstance.elementName = 'accid';
     ref.componentInstance.attrs = { ...current };
+    const root = getActiveMeiDocument();
+    if (root) {
+      const neume = note ? this.getVoices().flatMap(v => v?.spaced ?? []).find(n => n.nonSpaced.some(g => g.grouped.includes(note))) : undefined;
+      ref.componentInstance.root = root;
+      ref.componentInstance.place = scopeSubject(root, this.model, note, neume);
+      ref.componentInstance.newRuleId = UUID();
+      ref.componentInstance.documentRules = JSON.parse(JSON.stringify(root.meiRules ?? []));
+    }
     const profile = getActiveMeiProfile();
     if (note && profile && getMeiViewPrefs().showGenerated) {
       const neume = this.getVoices().flatMap(v => v?.spaced ?? []).find(n => n.nonSpaced.some(g => g.grouped.includes(note)));
@@ -1133,6 +1141,12 @@ export class NotesComponent implements OnDestroy, OnInit, OnChanges, Focusable, 
       if (note && result.flags) {
         if (result.flags.length > 0) note.flags = result.flags; else delete note.flags;
         this.refreshNoteText();
+      }
+      const open = getActiveMeiDocument();
+      if (open && (result.rule || result.documentRules)) {
+        const rules = result.documentRules ?? [...(open.meiRules ?? [])];
+        if (result.rule) rules.push(result.rule);
+        open.meiRules = rules.length > 0 ? rules : undefined;
       }
       this.cdr.markForCheck();
     }, () => { /* dismissed */ });

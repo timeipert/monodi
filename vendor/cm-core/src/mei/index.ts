@@ -17,3 +17,6 @@ export * from './comment-tree';
 export * from './schema-catalog';
 export * from './metadata-mapping.model';
 export * from './metadata-mapping.generated';
+export * from './scoped-rule';
+export * from './start-rows';
+export * from './templates';

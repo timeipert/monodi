@@ -13,6 +13,8 @@
  * a field read here makes the app's type check fail, because the app hands its types to this package.
  */
 
+import type { MeiAnnotationRule } from '../mei/mapping.model';
+
 export const ContainerKind = {
   FormteilContainer: 'FormteilContainer',
   MiscContainer: 'MiscContainer',
@@ -160,6 +162,8 @@ export interface RootContainer {
   documentType: string;
   version?: number | undefined;
   globalComment?: CommentTree;
+  /** MEI annotation rules stored in this document (made in the dialog "MEI attributes"); the export applies them after the rules of the profile. */
+  meiRules?: MeiAnnotationRule[];
 }
 
 export type Container = FormteilContainer | MiscContainer | ParatextContainer | RootContainer | ZeileContainer;

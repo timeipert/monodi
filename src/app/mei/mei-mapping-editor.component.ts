@@ -6,7 +6,7 @@ import { UserService } from '../user.service';
 import { StatusLineService } from '../status-line.service';
 import { v4 as uuidv4 } from 'uuid';
 import { NoteFlagDef, RESERVED_FLAG_KEYS, flagShortcutKey, parseSvgToGlyph, validateFlagKey } from '@monodi/core/document';
-import { MEI_PRESETS, MeiMappingProfileV2, MeiPatternRule, MeiSyllableTypeForm, MeiSyllableTypeKey, MeiSyllableTypeRule, DEFAULT_SYLLABLE_TYPES, DEFAULT_STAFF, syllableTypeRule, normalizePatternRule, patternBaseCode, patternNoteCount, defaultMeiProfile, upgradeMeiProfile, bodyStructureIssues, ENTITY_FIELDS, MEI_ELEMENT_SUGGESTIONS, MeiEntityKey, MeiEntityRule, emitMei, AttrIssue, MeiAttrDef, MeiSchemaCatalog, attributesOf, checkAttribute, findAttribute } from '@monodi/core/mei';
+import { MEI_PRESETS, MeiMappingProfileV2, MeiPatternRule, MeiSyllableTypeForm, MeiSyllableTypeKey, MeiSyllableTypeRule, DEFAULT_SYLLABLE_TYPES, DEFAULT_STAFF, syllableTypeRule, normalizePatternRule, patternBaseCode, patternNoteCount, defaultMeiProfile, upgradeMeiProfile, bodyStructureIssues, ENTITY_FIELDS, MEI_ELEMENT_SUGGESTIONS, MeiEntityKey, MeiEntityRule, StartRowId, StartTarget, SHAPE_TEMPLATES, ShapeTemplate, patternRuleFromShape, resetRow, rowChanged, emitMei, AttrIssue, MeiAttrDef, MeiSchemaCatalog, attributesOf, checkAttribute, findAttribute } from '@monodi/core/mei';
 import { SAMPLE_DOCUMENT, SAMPLE_META } from './mei-sample';
 import { validateMeiProfile, MeiValidationError } from './mei-validation';
 import { checkAnnotations } from './mei-annotation-check';
@@ -20,8 +20,7 @@ import { downloadBlob } from '../download';
 const PREVIEW_SYLLABLE_LIMIT = 40;
 const PREVIEW_MAX_ZEILEN = 2;
 
-type MeiTabId = 'general' | 'levels' | 'elements' | 'header' | 'patterns' | 'flags' | 'rules' | 'schema' | 'written';
-interface MeiGroup { id: 'export' | 'annotations' | 'written' | 'schema'; label: string; icon: string; tabs: MeiTabId[] }
+type MeiTabId = 'start' | 'general' | 'levels' | 'elements' | 'header' | 'patterns' | 'flags' | 'rules' | 'schema' | 'written';
 
 @Component({
     selector: 'app-mei-mapping-editor',
@@ -33,7 +32,7 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
   @Input() settings!: ProjectSettings;
   @Output() settingsChange = new EventEmitter<void>();
 
-  selectedNodeId: string = 'skeleton';
+  selectedNodeId: string = 'start';
   entityFields = ENTITY_FIELDS;
   meiSuggestions = MEI_ELEMENT_SUGGESTIONS;
   commonAttributes = ['pname', 'oct', 'line', 'shape', 'curve', 'con', 'type', 'n', 'xml:id', 'startid', 'endid', 'corresp'];
@@ -245,6 +244,24 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Switches to the built-in profile of a preset (made from the preset when a person deleted it). Nothing is overwritten: the
+   * profile that was active keeps its changes and stays in the profile list.
+   */
+  switchToPreset(presetId: string): void {
+    const preset = MEI_PRESETS.find(p => p.id === presetId);
+    if (!preset) return;
+    this.settings.meiProfiles = this.settings.meiProfiles || [];
+    let profile = this.settings.meiProfiles.find(p => p.presetId === presetId);
+    if (!profile) {
+      profile = preset.build();
+      profile.id = preset.id;
+      this.settings.meiProfiles.push(profile);
+    }
+    this.settings.activeMeiProfileId = profile.id;
+    this.emitChange(true);
+  }
+
   /** The syllable types of Monodi that are not normal, with the names of the editor. */
   readonly syllableTypeKeys: { key: MeiSyllableTypeKey; label: string }[] = [
     { key: 'WithoutNotes', label: 'Without notes' },
@@ -302,43 +319,65 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
   /** Profile "Manage" menu open. */
   manageOpen = false;
 
-  // --- Tabs ---
-  /** The three areas of the page; each has one or more sections. */
-  readonly groups: MeiGroup[] = [
-    { id: 'export',      label: 'Export format', icon: 'bi-file-earmark-code', tabs: ['general', 'levels', 'elements', 'header'] },
-    { id: 'annotations', label: 'Annotations',   icon: 'bi-tags',              tabs: ['flags', 'patterns', 'rules'] },
-    { id: 'written',     label: 'What is written?', icon: 'bi-list-check',     tabs: ['written'] },
-    { id: 'schema',      label: 'Schema',        icon: 'bi-patch-check',       tabs: ['schema'] }
+  // --- Sections: the start page lists them, a click opens one ---
+  /** Titles of the sections, for the breadcrumb. */
+  readonly tabs: { id: MeiTabId; label: string }[] = [
+    { id: 'start',    label: 'MEI export' },
+    { id: 'general',  label: 'Structure' },
+    { id: 'levels',   label: 'Element names' },
+    { id: 'elements', label: 'Elements' },
+    { id: 'header',   label: 'File header' },
+    { id: 'flags',    label: 'Flags' },
+    { id: 'patterns', label: 'Neume shapes' },
+    { id: 'rules',    label: 'Rules' },
+    { id: 'schema',   label: 'Schema' },
+    { id: 'written',  label: 'What is written?' }
   ];
 
-  readonly tabs: { id: MeiTabId; label: string; hint: string }[] = [
-    { id: 'general',  label: 'Structure', hint: 'Frame around the music' },
-    { id: 'levels',   label: 'Levels',    hint: 'Element per level of the music: syllable, neume, note, text' },
-    { id: 'elements', label: 'Elements',  hint: 'Tag and attributes per part' },
-    { id: 'header',   label: 'Header',    hint: 'Header block and publication data' },
-    { id: 'flags',    label: 'Flags',     hint: 'Your own markers, e.g. virga' },
-    { id: 'patterns', label: 'Patterns',  hint: 'Fixed MEI per neume shape' },
-    { id: 'rules',    label: 'Rules',     hint: 'Set attributes automatically' },
-    { id: 'schema',   label: 'Schema',    hint: 'Valid attributes and checks' },
-    { id: 'written',  label: 'What is written?', hint: 'Every effect on a note, neume or syllable, with its source' }
-  ];
+  /** The title of the open section, last part of the breadcrumb. */
+  get crumb(): string { return this.tabs.find(t => t.id === this.tab)?.label ?? ''; }
 
-  get group(): MeiGroup {
-    return this.groups.find(g => g.tabs.includes(this.tab)) ?? this.groups[0];
+  /** The row of the start page that a section belongs to; only rows with a default have one. */
+  private static readonly SECTION_ROW: Partial<Record<MeiTabId, StartRowId>> = {
+    general: 'structure', levels: 'levels', elements: 'elements', header: 'header', schema: 'schema'
+  };
+
+  /** The open section differs from the default, so "Reset to default" is offered. */
+  get sectionChanged(): boolean {
+    const id = MeiMappingEditorComponent.SECTION_ROW[this.tab];
+    return !!id && !!this.activeProfile && rowChanged(this.activeProfile, id);
   }
 
-  tabsOf(g: MeiGroup) { return g.tabs.map(id => this.tabs.find(t => t.id === id)!); }
+  /** Reset of the open section waits for a second click. */
+  armedSectionReset = false;
+  private sectionResetTimer?: ReturnType<typeof setTimeout>;
 
-  private lastTabOfGroup: Partial<Record<string, string>> = {};
-  setGroup(id: string) {
-    const g = this.groups.find(x => x.id === id)!;
-    this.lastTabOfGroup[this.group.id] = this.tab;
-    this.setTab((this.lastTabOfGroup[id] as MeiTabId) ?? g.tabs[0]);
+  resetSection(): void {
+    const id = MeiMappingEditorComponent.SECTION_ROW[this.tab];
+    if (!id || !this.activeProfile) return;
+    if (!this.armedSectionReset) {
+      this.armedSectionReset = true;
+      clearTimeout(this.sectionResetTimer);
+      this.sectionResetTimer = setTimeout(() => { this.armedSectionReset = false; }, 4000);
+      return;
+    }
+    this.resetStartRow(id);
   }
 
-  groupCount(g: MeiGroup): number | null {
-    const n = g.tabs.reduce((sum, t) => sum + (this.tabCount(t) ?? 0), 0);
-    return n > 0 ? n : null;
+  /** A row of the start page was clicked: open its section (the Elements section with the entity of the row selected). */
+  openStart(target: StartTarget): void {
+    if (target.section === 'elements' && target.entity) this.selectNode(target.entity);
+    else this.setTab(target.section);
+  }
+
+  /** Puts the settings of a row back to the default. */
+  resetStartRow(id: StartRowId): void {
+    if (!this.activeProfile) return;
+    clearTimeout(this.sectionResetTimer);
+    this.armedSectionReset = false;
+    resetRow(this.activeProfile, id);
+    this.emitChange(true);
+    this.statusLine.success('Reset to the default.');
   }
 
   /** Last entity shown in the Elements tab, so switching tabs and back keeps the selection. */
@@ -375,6 +414,7 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
       case 'rules': return 'rules';
       case 'schema': return 'schema';
       case 'written': return 'written';
+      case 'start': return 'start';
       default: return 'elements';
     }
   }
@@ -396,13 +436,6 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
     else this.selectNode(e.target === 'nc' ? 'note' : e.target);
   }
 
-  tabCount(t: string): number | null {
-    if (t === 'patterns') return this.patternRules.length;
-    if (t === 'flags') return this.noteFlags.length;
-    if (t === 'rules') return (this.activeProfile?.annotationRules ?? []).length;
-    return null;
-  }
-
   get selectedEntityMeta(): { label: string; hint: string } | undefined {
     for (const g of this.entityGroups) {
       const e = g.items.find(i => i.key === this.selectedNodeId);
@@ -415,6 +448,7 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
     this.selectedNodeId = id;
     if (this.entityGroups.some(g => g.items.some(i => i.key === id))) this.lastEntity = id as MeiEntityKey;
     this.armedResetEntity = null; // never carry an armed reset across nodes
+    this.armedSectionReset = false;
   }
 
   // --- Deviation detection (memoized) ---
@@ -682,6 +716,21 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
   selectPattern(code: string) {
     this.selectedPattern = code;
     this.scopeSigle = '';
+  }
+
+  /** The common shapes that have no rule for all manuscripts yet. */
+  get shapeTemplates(): ShapeTemplate[] {
+    return SHAPE_TEMPLATES.filter(s => !this.patternRules.some(r => r.pattern === s.pattern && !r.sigle));
+  }
+
+  /** One click: the shape gets its rule (`@type` on the neume) and is selected, ready for more attributes. */
+  addShapeTemplate(shape: ShapeTemplate) {
+    if (this.shapeTemplates.includes(shape)) {
+      this.patternRules.push(normalizePatternRule(patternRuleFromShape(shape, uuidv4())));
+      this.emitChange(true);
+    }
+    this.patternFilter = '';
+    this.selectPattern(shape.pattern);
   }
 
   addPatternRule() {

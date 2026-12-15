@@ -71,6 +71,43 @@ describe('MEI annotations', () => {
     expect(labelled[0].getAttribute('label')).toBe('ri-a-1-c4');
   });
 
+  describe('rules stored in the document', () => {
+    const sample = () => {
+      const built = build([
+        { text: 'Glo', spaced: [{ nonSpaced: [{ grouped: [note('n1'), note('n2', BaseNote.A)] }] }] },
+        { text: 'ria', spaced: [{ nonSpaced: [{ grouped: [note('n3')] }] }] }
+      ]);
+      for (const syl of built.syls) delete syl.additionalMelodies;
+      return built;
+    };
+    const docRule = (over: Partial<MeiAnnotationRule>): MeiAnnotationRule =>
+      ({ id: 'd', name: 'document rule', enabled: true, target: 'nc', match: {}, set: { label: 'doc' }, ...over });
+
+    it('writes the attributes of a rule that is stored in the document, after the rules of the profile', () => {
+      const { root, syls } = sample();
+      root.meiRules = [docRule({ conditions: [{ field: 'syllable.uuid', op: 'is', value: syls[0].uuid }], set: { tilt: 's' } })];
+      const doc = emit(root, [rule({ set: { tilt: 'n', curve: 'a' } })]);
+      const ncs = Array.from(doc.querySelectorAll('nc'));
+      expect(ncs.map(n => n.getAttribute('tilt'))).toEqual(['s', 's', 'n']);
+      expect(ncs.every(n => n.getAttribute('curve') === 'a')).toBeTrue();
+    });
+
+    it('keeps a rule of the document through the JSON of the document, and an attribute set by hand still wins', () => {
+      const { root, syls } = sample();
+      root.meiRules = [docRule({ set: { tilt: 's' } })];
+      (syls[0].notes.spaced[0].nonSpaced[0].grouped[0] as any).meiAttrs = { tilt: 'w' };
+      const copy: RootContainer = JSON.parse(JSON.stringify(root));
+      expect(copy.meiRules?.length).toBe(1);
+      expect(Array.from(emit(copy).querySelectorAll('nc')).map(n => n.getAttribute('tilt'))).toEqual(['w', 's', 's']);
+    });
+
+    it('does not apply a rule of the document that is switched off', () => {
+      const { root } = sample();
+      root.meiRules = [docRule({ enabled: false })];
+      expect(Array.from(emit(root).querySelectorAll('nc')).some(n => n.hasAttribute('label'))).toBeFalse();
+    });
+  });
+
   describe('actions of a rule: element name and write mode', () => {
     /** Two syllables: "Glo" with a neume of two notes and a neume of one note, "ria" with a neume of one note. */
     const sample = () => {
