@@ -58,7 +58,7 @@ It is designed for individual scholars and small research groups who need schola
 ### Publish and export
 - **PDF**: publication-quality vector output of single documents (with apparatus) and of synoptic comparisons. Layout, typography, margins, and bracket geometry are fully configurable.
 - **MEI**: export to Music Encoding Initiative XML with configurable tag mappings for interoperability with tools such as Verovio and with computational corpus research.
-- **HTML edition**: generate a self-contained, offline-capable reading edition of the whole corpus — rendered notation, browsable metadata, and built-in search — suitable for sharing with colleagues or publishing as a website.
+- **HTML edition**: generate, in the browser and in seconds, one ZIP in the layout of the Corpus Monodicum dataset — static pages for sources, parts and chants with the notation as a picture, MEI files, CSV tables, filters, a Volpiano search page and RDF (Turtle, JSON-LD); see `DATASET-EDITION.md`. It replaces the earlier Handlebars generator and its template settings (removed in the state of 2026-12-15).
 - **ZIP / JSON**: complete workspace backups and corpus archives compatible with monodi+ and OMMR4all exports. A source's `meta.json` in a ZIP may also carry its notation documentation (`equivalents`, `annotationRegions`, `annotationItems`); the import merges these lists into the source and deletes nothing.
 
 ---

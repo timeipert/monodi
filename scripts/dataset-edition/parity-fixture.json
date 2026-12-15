@@ -1,0 +1,26 @@
+{
+  "title": "Corpus Monodicum Dataset",
+  "intro": "3 sources (manuscripts) with 6 chants. Every page links to the next level; the files of the dataset are linked from the pages.",
+  "dataset": "Corpus Monodicum",
+  "sources": [
+    {"path": "sources/Ex_1/index.html", "siglum": "Ex 1", "library": "Exeter, Cathedral Library", "shelfmark": "MS 3510", "dating": "11. Jh 2. Hälfte", "date_key": 11.75, "type": "Tropar, Sequentiar", "chants": 3, "kinds": ["Tropar", "Sequentiar"], "notation": "sources/Ex_1/notation/index.html"},
+    {"path": "sources/Mü_5539/index.html", "siglum": "Mü 5539", "library": "München, BSB", "shelfmark": "Clm 5539", "dating": "13. Jh – 14. Jh", "date_key": 13.5, "type": "Graduale", "chants": 2, "kinds": ["Graduale"], "notation": ""},
+    {"path": "sources/Abb_7/index.html", "siglum": "Abb 7", "library": "Aberdeen", "shelfmark": "U 2", "dating": "", "date_key": null, "type": "Tropar", "chants": 1, "kinds": ["Tropar"], "notation": ""}
+  ],
+  "files": [["README.md", "README", "what this dataset is"], ["docs/STRUCTURE.md", "STRUCTURE", "every file and folder"], ["sources/volpiano.csv", "sources/volpiano.csv", "one row per chant: text and melody as Volpiano"]],
+  "chants": [
+    {"path": "documents/Ex_1_001/index.html", "id": "Ex 1_001", "folio": "12v", "line": "3", "incipit": "Kyrie <fons> & bonitatis", "genre": "Kyrie, Tropus", "genre1": "Kyrie", "feast": "Pascha", "extra": {"Cantus ID": "g01", "Melody name": "Fons bonitatis"}},
+    {"path": "documents/Ex_1_002/index.html", "id": "Ex 1_002", "folio": "13r", "line": "", "incipit": "Gloria in excelsis", "genre": "Gloria", "genre1": "Gloria", "feast": "", "extra": {}},
+    {"path": "documents/Ex_1_003/index.html", "id": "Ex 1_003", "folio": "13v", "line": "1", "incipit": "Sanctus", "genre": "Sanctus", "genre1": "Sanctus", "feast": "Natale", "extra": {"Play": "Visitatio"}}
+  ],
+  "metadata": [["identifier · siglum", "Ex 1", "Siglum", ""], ["repository", "Exeter, Cathedral Library", "Library", ""], ["bibl · literature", "<a href=\"https://example.org/x\">https://example.org/x</a><br/>A very long literature entry that goes over seventy characters so that the row is wide", "Literature", "de"]],
+  "files_source": [["Ex_1.meta.json", "metadata (JSON)", "as Monodi stores it"], ["Ex_1.description.md", "description (Markdown)", "the source description"]],
+  "parts": [{"path": "contents/f1-215v/index.html", "folios": "1–215v", "label": "Missale mit Tropen", "chants": 3}],
+  "description": "<div class=\"description\"><h3>Inhalt</h3><p>Text</p></div>",
+  "svg": "<svg viewBox=\"0 0 10 10\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0\"/></svg>",
+  "volpiano_rows": [
+    {"page": "sources/Ex_1/documents/Ex_1_001/index.html", "document_id": "Ex 1_001", "source_siglum": "Ex 1", "folio": "12v", "genre": "Kyrie", "incipit": "Kyrie", "volpiano": "1---ab-c--d7e---", "pitches": "abcde"},
+    {"page": "sources/Mü_5539/documents/Mü_5539_001/index.html", "document_id": "Mü 5539_001", "source_siglum": "Mü 5539", "folio": "1r", "genre": "Graduale", "incipit": "Haec dies", "volpiano": "1---g---", "pitches": "g"}
+  ],
+  "extra_order": ["Bibliographic reference", "Printed edition", "Melody name", "Melody catalogue number", "Cantus ID", "Play", "Reference chant"]
+}

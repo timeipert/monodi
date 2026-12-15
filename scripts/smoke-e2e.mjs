@@ -22,7 +22,7 @@ const docs = [
 // noise that is not ours: browser policy messages about `unload` handlers in a library
 const IGNORE = /Permissions policy violation|favicon|Failed to load resource.*(404|net::ERR)/i;
 
-const SETTINGS_TABS = ['metadata', 'containers', 'editor', 'shortcuts', 'pdf', 'mei', 'htmlExport', 'github', 'workspace'];
+const SETTINGS_TABS = ['metadata', 'containers', 'editor', 'shortcuts', 'pdf', 'mei', 'github', 'workspace'];
 const ROUTES = [
   '/#/sources', '/#/source', '/#/source/src1', '/#/source/src1?tab=notation', '/#/source/src1?tab=description',
   '/#/document/src1/doc-1', '/#/document/src1/doc-2', '/#/document/src1',

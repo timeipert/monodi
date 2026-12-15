@@ -2,10 +2,7 @@ import { importFormatOptions, importMei, importRequestOf } from '../mei/mei-impo
 import type { MeiImportResult } from '../mei/mei-import';
 import type { MeiMappingProfileV2 } from '@monodi/core/mei';
 import { documentIdFromFileName, newImportedDocument, newImportedSource } from '../mei/mei-import-document';
-import { FocusService } from '../focus.service';
 import { PdfDialogLauncher } from '../pdf-export-dialog.component';
-import { sanitizeNotationColor } from '../notation-color';
-import { sanitizeClefDisplayMode } from '../clef-policy';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, NgZone, ViewChild, inject } from '@angular/core';
 import { Router, ActivatedRoute } from '@angular/router';
 import { UserService, User } from '../user.service';
@@ -31,7 +28,6 @@ import {
   RootContainer 
 } from '../types/model';
 import * as JSZip from 'jszip';
-import * as Handlebars from 'handlebars';
 import { FileSystemService } from '../file-system.service';
 import { nestedZipPath } from './nested-zip';
 import { SOURCE_DESCRIPTION_KEY, sourceDescription } from '../source-description';
@@ -42,7 +38,7 @@ import { saveStripImages } from '../notation-strip-images';
 import { mergeMetaAnnotations } from '../zip-source-annotations';
 import { documentFromMeta, sourceFromMeta } from '../workspace-import';
 import { downloadBlob } from '../download';
-import { jsonForScript } from '../html-escape';
+import { buildEdition } from '../dataset-edition/build';
 import { GuidoImportResult, parseGuidoDocx } from '../guido/guido-import';
 import { BUILTIN_TEMPLATE_ID, GuidoTemplate, allGuidoTemplates, parseGuidoTemplate } from '../guido/guido-template';
 import { GuidoConflictMode, GuidoPlan, applyGuidoImport, mergeNoteFlags, planGuidoImport } from '../guido/guido-apply';
@@ -119,7 +115,6 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { view: on ? 'sheet' : null }, queryParamsHandling: 'merge' });
   }
 
-  private readonly focusSvc = inject(FocusService);
   private readonly pdfDialog = inject(PdfDialogLauncher);
   subs: Subscription[] = [];
   sources: Source[] = [];
@@ -131,10 +126,15 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
   exportMode: 'zip' | 'html' | 'pdf' = 'zip';
   isExporting = false;
   exportStatusMessage = '';
+  /** HTML export: `dataset` = the pages, MEI, CSV and RDF of the Corpus Monodicum dataset layout (src/app/dataset-edition); `classic` = the earlier one-page-per-chant edition. */
+  editionMei = true;
+  editionSvg = true;
+  editionRdf = true;
+  /** Progress of the dataset edition, 0 to 100 (-1: not running). */
+  editionProgress = -1;
   allDocuments: any[] = [];
   selectedSourcesForExport: Source[] = [];
   selectedDocsForExport: any[] = [];
-  renderingDocument: any = null;
   exportBackwardsCompatMode: BackwardsCompatMode = 'none';
   /** Old versions: write a placeholder note under comments on syllables without notes. */
   exportPlaceholderNotes = false;
@@ -1500,255 +1500,41 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     }
   }
 
-  getMetadataLabel(key: string): string {
-    if (key === 'quellensigle') return 'Source Siglum';
-    if (key === 'herkunftsort') return 'Place of Origin';
-    if (key === 'herkunftsregion') return 'Region of Origin';
-    if (key === 'herkunftsinstitution') return 'Institution';
-    if (key === 'ordenstradition') return 'Order Tradition';
-    if (key === 'quellentyp') return 'Source Type';
-    if (key === 'bibliotheksort') return 'Library Location';
-    if (key === 'bibliothek') return 'Library';
-    if (key === 'bibliothekssignatur') return 'Library Signature';
-    if (key === 'datierung') return 'Dating';
-    if (key === 'kommentar') return 'Comment';
-    if (key === 'dokumenten_id') return 'ID';
-    if (key === 'textinitium') return 'Initium';
-    if (key === 'gattung1') return 'Genre 1';
-    if (key === 'gattung2') return 'Genre 2';
-    if (key === 'festtag') return 'Feast Day';
-    if (key === 'feier') return 'Feast';
-    return key;
-  }
-
-  async fetchTemplate(name: string): Promise<string> {
+  /** The dataset edition: writes the dataset layout of the Corpus Monodicum (pages, MEI, CSV, RDF) in the browser and saves one ZIP. */
+  async generateDatasetEdition() {
+    const abort = new AbortController();
     try {
-      const res = await fetch(`assets/export-templates/${name}.hbs`);
-      return await res.text();
-    } catch (e) {
-      console.error(`Failed to fetch template ${name}`, e);
-      return '';
-    }
-  }
-
-  getGlobalCss(): string {
-    let cssText = '';
-    for (let i = 0; i < document.styleSheets.length; i++) {
-      try {
-        const sheet = document.styleSheets[i];
-        if (sheet.href && sheet.href.includes('fonts.googleapis.com')) continue;
-        const rules = sheet.cssRules || sheet.rules;
-        for (let j = 0; j < rules.length; j++) {
-          cssText += rules[j].cssText + '\n';
-        }
-      } catch (e) {
-        // Ignore CORS errors from external stylesheets
-      }
-    }
-    return cssText;
-  }
-
-  async generateHtmlEdition() {
-    try {
-      this.exportStatusMessage = "Loading templates and data...";
-      const zip = new JSZip();
-      const notes = await NotesStore.getAll();
-      
-      const indexTpl = Handlebars.compile(await this.fetchTemplate('index'));
-      const sourceTpl = Handlebars.compile(await this.fetchTemplate('source'));
-      const docTpl = Handlebars.compile(await this.fetchTemplate('document'));
-      const globalCss = this.getGlobalCss();
-      
-      let settings: any = {};
-      try {
-        if (this.user) {
-          const settingsRes = await firstValueFrom(this.api.getSettings(this.user.token));
-          if (settingsRes.kind === 'SettingsRetrieved') {
-            settings = settingsRes.settings;
-            this.focusSvc.notationColor = sanitizeNotationColor(settings?.notationColor);
-            this.focusSvc.clefDisplayMode = sanitizeClefDisplayMode(settings?.clefDisplayMode);
-          }
-        }
-      } catch (e) {
-        console.warn("Could not fetch settings for HTML export", e);
-      }
-      const customCss = settings.htmlExportCustomCss || '';
-      const frontpageHtml = settings.htmlExportFrontpageHtml || '';
-      const headerHtml = settings.htmlExportHeaderHtml || '';
-      const footerHtml = settings.htmlExportFooterHtml || '';
-      
-      this.exportStatusMessage = "Bundling SVG Assets...";
-      const GLYPHS = [
-        'flat.svg', 'flat-focused.svg', 'natural.svg', 'natural-focused.svg', 'sharp.svg', 'sharp-focused.svg', 
-        'note.svg', 'note-focused.svg', 'ascending.svg', 'ascending-focused.svg', 'descending.svg', 'descending-focused.svg', 
-        'oriscus.svg', 'oriscus-focused.svg', 'strophicus.svg', 'strophicus-focused.svg', 'quilisma.svg', 'quilisma-focused.svg'
-      ];
-      for (const glyph of GLYPHS) {
-        try {
-          const res = await fetch(`assets/glyphs/${glyph}`);
-          if (res.ok) {
-            zip.file(`assets/glyphs/${glyph}`, await res.blob());
-          }
-        } catch(e) { console.warn('Could not fetch glyph', glyph); }
-      }
-      
-      let allExportedDocs: any[] = [];
-      let docsToProcess: {source: any, doc: any}[] = [];
-      
-      for (const src of this.selectedSourcesForExport) {
-        const selectedDocs = this.selectedDocsForExport.filter(d => d.quelle_id === src.id);
-        for (const doc of selectedDocs) {
-          docsToProcess.push({ source: src, doc: doc });
-        }
-      }
-
-      // Step 1: Headless Render loop
-      const renderedHtmlMap = new Map<string, string>();
-      let idx = 0;
-      for (const item of docsToProcess) {
-        idx++;
-        this.exportStatusMessage = `Rendering SVGs for document ${idx} of ${docsToProcess.length} (${item.doc.textinitium || item.doc.id})...`;
-        const docData = notes[item.doc.id];
-        if (!docData) continue;
-        
-        this.renderingDocument = docData;
-        this.cdRef.detectChanges();
-        await new Promise(r => setTimeout(r, 100));
-        
-        const container = document.getElementById('export-render-container');
-        if (container) {
-          renderedHtmlMap.set(item.doc.id, container.innerHTML);
-        }
-      }
-      
-      this.renderingDocument = null;
-      
-      this.exportStatusMessage = "Generating HTML pages...";
-      // Step 2: Generate Source and Document files
-      for (const s of this.selectedSourcesForExport) {
-        const selectedDocs = this.selectedDocsForExport.filter(d => d.quelle_id === s.id);
-        if (selectedDocs.length > 0) {
-          
-          for (const doc of selectedDocs) {
-            allExportedDocs.push({
-              id: doc.id,
-              quelle_id: doc.quelle_id,
-              title: doc.textinitium || doc.dokumenten_id || 'Untitled',
-              genre: doc.gattung1 || '',
-              date: doc.festtag || '',
-              sourceName: s.quellensigle || s.id
-            });
-            
-            let docMetadata = Object.entries(doc)
-              .filter(([k, v]) => v && k !== 'custom' && typeof v !== 'object')
-              .filter(([k, _]) => !settings.htmlExportDocumentMetadata || settings.htmlExportDocumentMetadata.includes(k))
-              .map(([k, v]) => ({ label: this.getMetadataLabel(k), value: v }));
-              
-            if (doc.custom && typeof doc.custom === 'object') {
-              for (const [k, v] of Object.entries(doc.custom)) {
-                if (v && typeof v !== 'object') {
-                  docMetadata.push({ label: k, value: v });
-                }
-              }
-            }
-              
-            let renderedHtml = renderedHtmlMap.get(doc.id) || '<div class="alert alert-warning">No visual data rendered.</div>';
-            renderedHtml = renderedHtml.replace(/assets\/glyphs\//g, '../assets/glyphs/');
-            
-            const docHtml = docTpl({
-              document: { id: doc.id, title: doc.textinitium || doc.dokumenten_id || 'Untitled Document' },
-              metadata: docMetadata,
-              renderedHtml: renderedHtml,
-              sourceId: s.id,
-              rawJsonData: jsonForScript(notes[doc.id] || {}),
-              globalCss,
-              customCss,
-              headerHtml,
-              footerHtml
-            });
-            
-            zip.file(`${s.id}/${doc.id}.html`, docHtml);
-          }
-          
-          let sourceMetadata = Object.entries(s)
-            .filter(([k, v]) => v && k !== 'id' && typeof v !== 'object')
-            .filter(([k, _]) => !settings.htmlExportSourceMetadata || settings.htmlExportSourceMetadata.includes(k))
-            .map(([k, v]) => ({ label: this.getMetadataLabel(k), value: v }));
-            
-          const sourceHtml = sourceTpl({
-            source: s,
-            metadata: sourceMetadata,
-            documents: selectedDocs.map((d: any) => ({
-              id: d.id,
-              title: d.textinitium || d.dokumenten_id || 'Untitled',
-              genre: d.gattung1 || '',
-              date: d.festtag || ''
-            })),
-            globalCss,
-            customCss,
-            headerHtml,
-            footerHtml
-          });
-          
-          zip.file(`source_${s.id}.html`, sourceHtml);
-        }
-      }
-      
-      // Step 3: Generate Index
-      this.exportStatusMessage = "Finalizing ZIP file...";
-      
-      const sourceList = this.selectedSourcesForExport
-        .filter(s => this.selectedDocsForExport.some(d => d.quelle_id === s.id))
-        .map(s => {
-          const metadata = Object.entries(s)
-            .filter(([k, v]) => v && k !== 'id')
-            .filter(([k, _]) => !settings.htmlExportSourceMetadata || settings.htmlExportSourceMetadata.includes(k))
-            .map(([k, v]) => ({ label: this.getMetadataLabel(k), value: v }));
-          
-          return {
-            id: s.id,
-            title: s.quellensigle || s.id,
-            metadata: metadata,
-            documents: this.selectedDocsForExport
-              .filter(d => d.quelle_id === s.id)
-              .map(d => ({
-                id: d.id,
-                title: d.textinitium || d.dokumenten_id || 'Untitled Document'
-              }))
-          };
+      this.editionProgress = 0;
+      this.exportStatusMessage = 'Reading the workspace…';
+      const settings: any = (await localforage.getItem<any>('monodi_settings')) ?? {};
+      const sources = this.selectedSourcesForExport.filter(s => this.selectedDocsForExport.some(d => d.quelle_id === s.id));
+      const { blob, name, report } = await buildEdition({
+        sources: sources as any[], documents: this.selectedDocsForExport,
+        notes: (d: any) => NotesStore.get(d.id),
+      }, {
+        mei: this.editionMei, svg: this.editionSvg, rdf: this.editionRdf, publication: settings.publication, svgSettings: settings, signal: abort.signal,
+        onProgress: p => {
+          this.editionProgress = p.total ? Math.round(100 * p.done / p.total) : 0;
+          this.exportStatusMessage = p.phase === 'chants' ? `Chant ${p.done} of ${p.total}: ${p.message}` : p.message;
+          this.cdRef.detectChanges();
+        },
       });
-
-      const idxHtml = indexTpl({
-        generationDate: new Date().toLocaleDateString(),
-        totalDocuments: allExportedDocs.length,
-        sources: sourceList,
-        globalCss,
-        customCss,
-        frontpageHtml,
-        footerHtml
-      });
-      zip.file(`index.html`, idxHtml);
-      
-      const blob = await zip.generateAsync({ type: "blob" });
-      const res = await this.fsService.saveFile(blob, {
-        suggestedName: `monodi_static_edition_${new Date().toISOString().split('T')[0]}.zip`,
-        types: [{
-          description: 'ZIP Archive',
-          accept: { 'application/zip': ['.zip'] }
-        }],
-        fallbackMimeType: 'application/zip'
-      });
-      
+      this.exportStatusMessage = 'Saving…';
+      const res = await this.fsService.saveFile(blob, { suggestedName: `${name}.zip`, types: [{ description: 'ZIP Archive', accept: { 'application/zip': ['.zip'] } }], fallbackMimeType: 'application/zip' });
       if (res.saved) {
-        this.statusLine.success("HTML Edition exported successfully!");
+        this.statusLine.success(`Dataset edition written: ${report.chants} chants, ${report.pages} pages, ${report.meiFiles} MEI files, in ${report.seconds.toFixed(1)} s.`);
+        this.closeExportDialog();
       }
-      this.closeExportDialog();
-    } catch (e) {
-      this.statusLine.error("Error generating HTML export: " + e);
-      console.error(e);
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') { this.statusLine.error('Error generating the dataset edition: ' + (e?.message ?? e)); console.error(e); }
     } finally {
-      this.renderingDocument = null;
+      this.editionProgress = -1;
     }
+  }
+
+  /** HTML edition: one ZIP in the layout of the Corpus Monodicum dataset (see documentation/DATASET-EDITION.md). */
+  async generateHtmlEdition() {
+    await this.generateDatasetEdition();
   }
 
 }

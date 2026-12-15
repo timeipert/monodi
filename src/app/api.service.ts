@@ -691,12 +691,6 @@ export interface ProjectSettings {
   pdfSynopsisShowDate?: boolean;
   pdfSyllableSpacing?: number;
   pdfVerticalSpace?: number;
-  htmlExportSourceMetadata?: string[];
-  htmlExportDocumentMetadata?: string[];
-  htmlExportCustomCss?: string;
-  htmlExportFrontpageHtml?: string;
-  htmlExportHeaderHtml?: string;
-  htmlExportFooterHtml?: string;
   undoHistorySize?: number;
   pdfMarginLeft?: number;
   /** Facing pages: the left margin is the inner one (spine), the right the outer; verso pages are set the other way round. */

@@ -60,7 +60,6 @@
               "localforage",
               "buffer",
               "core-js",
-              "handlebars",
               "jszip"
             ]
           },

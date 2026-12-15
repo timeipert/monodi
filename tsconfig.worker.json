@@ -14,6 +14,9 @@
   "include": [
     "src/app/search/pattern.worker.ts",
     "src/app/notationsdokumentation/layout-analysis.worker.ts",
-    "src/app/analysis/analysis.worker.ts"
+    "src/app/analysis/analysis.worker.ts",
+    "src/app/dataset-edition/svg.worker.ts",
+    "src/app/dataset-edition/deflate.worker.ts",
+    "src/hyphen.d.ts"
   ]
 }

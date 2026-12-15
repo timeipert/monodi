@@ -1,0 +1,94 @@
+# Dataset edition (HTML edition in the style of the Corpus Monodicum dataset)
+
+State: 2026-12-15 (baseline: Monodi-Zero 0.9.1, branch `monodi/feat/dataset-edition`, not merged).
+
+**What it is for.** The "HTML edition" export of Monodi-Zero builds, in the browser and without a server, one ZIP file
+that has the same folders, static pages and design as the dataset of the Corpus Monodicum (CM) that CM-hub (the Python
+tool of the CM project, repository `CM-hub`) writes, and adds the same data as RDF (Resource Description Framework, a
+graph format; here Turtle and JSON-LD).
+
+**Who it is for.** Editors who want to publish or share a workspace as a browsable dataset, and maintainers of
+`apps/monodi` and of the dataset builder in CM-hub.
+
+**Where to start.** Sources overview → export dialog → "HTML edition". The code is in
+`src/app/dataset-edition/`; the entry point is `buildEdition()` in `build.ts`.
+
+## What the ZIP contains
+
+Paths are relative to the single top folder of the ZIP (`corpus-monodicum-<date>/`).
+
+| Path | Content |
+|---|---|
+| `index.html`, `site/by-*.html`, `site/volpiano.html`, `site/site.css`, `site/fonts/` | Index pages (four sort orders and a Volpiano search page), style sheet, fonts |
+| `sources/index.csv`, `sources/volpiano.csv` | One row per source / per chant (Volpiano is a text code for neume pitches) |
+| `sources/<id>/index.html`, `description.md`, `iiif.json`, `contents/<part>/index.html` | Source page, description, image links, one page per part (folio range) |
+| `sources/<id>/documents/<chant>/` | `index.html` (page), `<chant>.svg` (picture), `<chant>.mei` (MEI, the Music Encoding Initiative format), `<chant>.meta.json`, `<chant>.notes.json` |
+| `rdf/dataset.ttl`, `rdf/dataset.jsonld` | The same graph in two syntaxes (see below) |
+| `docs/` | `STRUCTURE.md`, `CONTRIBUTORS.md`, `mapping/metadata-mapping.json` |
+| `README.md`, `CITATION.cff`, `LICENSE.txt`, `dataset.json`, `checksums.sha256` | Dataset-level files; the checksum list (SHA-256) covers every other file |
+
+## How it works (and why it is fast)
+
+- **Pages** are plain strings made by `site-pages.ts`, a line-by-line port of `site.py` in CM-hub. A parity test
+  compares them byte by byte with the Python output.
+- **Pictures** are drawn by `renderChantSvg` (see `CHANT-SVG.md`) in a pool of Web Workers (`svg.worker.ts`,
+  `svg-pool.ts`; size `min(8, cores − 1)`).
+- **MEI, Volpiano and pages** are made on the page thread (the MEI emitter needs a DOM).
+- **Compression, CRC-32 and SHA-256** run in a small pool of workers (`deflate.worker.ts`, fflate) and the container is
+  written by `zip-writer.ts` (own ZIP writer with ZIP64 records, so more than 65,535 files or more than 4 GiB work).
+  Chants are processed in a bounded window, so memory stays flat.
+- **RDF** (`rdf.ts`) builds one list of triples and writes it as Turtle and as JSON-LD, so both are the same graph.
+
+## RDF
+
+Vocabulary: schema.org (`Dataset`, `Manuscript`, `MusicComposition`, `MediaObject`), Dublin Core terms, DCAT, plus
+dataset terms (siglum, library, shelfmark, volpiano, pitches, folio, genre, …) in the namespace
+`https://monodi.app/ns/dataset#` (`DATASET_VOCABULARY` in `rdf.ts`; decided 2026-12-15 by the project owner), each defined with a label and a comment at the end
+of the Turtle file. IRIs are relative to the file (`../sources/<id>/`), so the graph works wherever the ZIP is unpacked.
+No w3id or other persistent-identifier-service IRI is minted. Chants carry `schema:sameAs` with the document address
+`https://corpus-monodicum.de/d/<uuid>`.
+
+## Removed with the earlier generator
+
+State 2026-12-15: the Handlebars generator (one reading page per chant, templates in `src/assets/export-templates`), the
+settings tab "HTML Edition" (custom CSS, front page, header, footer, metadata choice), the `htmlExport*` settings
+fields, `src/app/html-escape.ts` and the `handlebars` dependency. Old settings files that still hold `htmlExport*`
+keys keep loading; the keys are ignored.
+
+## Differences from the CM-hub dataset
+
+1. No RO-Crate file (`ro-crate-metadata.json`, the only place where the CM dataset uses w3id).
+2. No TEI source files (listed as `not_generated` in `dataset.json`); no credits sheet, so `CONTRIBUTORS.md` holds the
+   team list from the metadata mapping without per-source credits.
+3. Descriptions come from the Markdown field `beschreibung` only; the website HTML of CM-hub is not available.
+4. No notation documentation pages, annotations or IIIF image records.
+5. `meta.json` uses the app format (`custom` instead of `additionalData`).
+6. RDF exists only here (CM-hub does not write RDF).
+7. Status is `candidate` when a licence is set, otherwise `draft`; `dataset.json` states whether the licence is confirmed.
+
+## Measured speed
+
+Development build, 8 cores, 3,000 chants, state 2026-12-15 (production build not measured):
+
+| Options | Time | ZIP size |
+|---|---|---|
+| all (pictures, MEI, RDF, pages) | 4.6 s | 15.4 MB |
+| pages and pictures only | 4.2 s | 10.6 MB |
+| pages and RDF only | 1.0 s | 8.2 MB |
+| pages and MEI only | 2.1 s | 12.3 MB |
+| pages only | 0.9 s | 7.9 MB |
+
+## How it is checked
+
+| Check | Command | Result, 2026-12-15 |
+|---|---|---|
+| Pages equal the Python pages | `CM_HUB=<CM-hub checkout> CM_HUB_PYTHON=<python> node scripts/dataset-edition-parity.mjs` | 11 of 11 identical |
+| ZIP container (70,000 files, ZIP64 records) | `npm run test:dataset-edition` | readable by `unzip -t` and Python `zipfile` |
+| Generated ZIP (checksums, XML well-formedness, Turtle ≡ JSON-LD, Volpiano vs CM-hub) | run the generator in the app; check the ZIP with a script that reads `checksums.sha256` and parses the files | 0 mismatches, 0 malformed files, graphs isomorphic, 0 Volpiano differences (3,000 chants) |
+
+## Open
+
+| No. | Item | Who decides |
+|---|---|---|
+| 1 | TEI source files and credits in the browser generator | maintainer of `apps/monodi` with the CM-hub maintainer |
+| 2 | Not tested: single files over 4 GiB, cancel button, a Monodi ZIP as input (only the open workspace is read), MEI schema validation, production build timing | maintainer of `apps/monodi` |

@@ -545,10 +545,28 @@
               </div>
             </div>
           }
+          <!-- Options of the HTML edition -->
+          @if (!isExporting && exportMode === 'html') {
+            <div class="mt-3 p-3 bg-white border rounded shadow-sm">
+              <label class="form-label fw-bold text-dark mb-2">Dataset edition (Corpus Monodicum layout)</label>
+              <p class="text-muted small mb-2">Pages for sources, parts and chants, notation pictures, MEI, CSV and RDF, in one ZIP.</p>
+              <div class="pt-2 border-top d-flex flex-wrap gap-4">
+                  <div class="form-check"><input class="form-check-input" type="checkbox" id="editionSvg" [(ngModel)]="editionSvg"><label class="form-check-label text-dark ms-1" for="editionSvg">Notation pictures</label></div>
+                  <div class="form-check"><input class="form-check-input" type="checkbox" id="editionMei" [(ngModel)]="editionMei"><label class="form-check-label text-dark ms-1" for="editionMei">MEI files</label></div>
+                  <div class="form-check"><input class="form-check-input" type="checkbox" id="editionRdf" [(ngModel)]="editionRdf"><label class="form-check-label text-dark ms-1" for="editionRdf">RDF (Turtle and JSON-LD)</label></div>
+              </div>
+            </div>
+          }
           <!-- Loading Spinner -->
           @if (isExporting) {
             <div class="text-center py-5">
-              <div class="spinner-border text-primary mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
+              @if (editionProgress >= 0) {
+                <div class="progress mb-3" role="progressbar" [attr.aria-valuenow]="editionProgress" aria-valuemin="0" aria-valuemax="100" style="height: 1.5rem;">
+                  <div class="progress-bar" [style.width.%]="editionProgress">{{ editionProgress }} %</div>
+                </div>
+              } @else {
+                <div class="spinner-border text-primary mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
+              }
               <h5 class="text-primary fw-bold">{{ exportMode === 'zip' ? 'Generating ZIP Archive...' : 'Generating HTML Edition...' }}</h5>
               <p class="text-muted small">{{ exportStatusMessage }}</p>
             </div>
@@ -568,12 +586,3 @@
     </div>
   </div>
 }
-
-<!-- Hidden Render Container for Headless SVG Extraction -->
-@if (renderingDocument) {
-  <div style="position: absolute; left: -9999px; top: -9999px; width: 1000px;" id="export-render-container">
-    <app-root-section [data]="renderingDocument" [zipper]="[]" [levelNames]="[]" [readOnly]="true" [comments]="renderingDocument.comments || []" [documentType]="renderingDocument.documentType || 'Antiphon'"></app-root-section>
-  </div>
-}
-
-
