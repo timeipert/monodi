@@ -27,22 +27,21 @@
       <ul class="navbar-nav ms-auto align-items-lg-center mt-2 mt-lg-0 gap-2 gap-lg-0">
         @if (github.isConnected) {
           <li class="nav-item me-3">
-            <div class="btn-group btn-group-sm">
-              <button class="btn btn-outline-secondary d-flex align-items-center gap-1" (click)="sync('pull')" [disabled]="isSyncing" title="Pull from GitHub">
+            <!-- One Sync menu instead of three buttons: Pull, Push and the choice of manuscripts. -->
+            <div ngbDropdown class="d-inline-block">
+              <button type="button" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1" ngbDropdownToggle
+                [disabled]="isSyncing" title="Synchronise with GitHub">
                 @if (isSyncing) {
                   <span class="spinner-border spinner-border-sm"></span>
                 }
-                Pull
+                Sync
               </button>
-              <button class="btn btn-outline-secondary d-flex align-items-center gap-1" (click)="sync('push')" [disabled]="isSyncing" title="Push everything to GitHub">
-                @if (isSyncing) {
-                  <span class="spinner-border spinner-border-sm"></span>
-                }
-                Push
-              </button>
-              <button class="btn btn-outline-secondary d-flex align-items-center gap-1" (click)="openSyncDialog('push')" [disabled]="isSyncing" title="Sync only selected manuscripts">
-                Selection…
-              </button>
+              <div ngbDropdownMenu class="dropdown-menu-end">
+                <button ngbDropdownItem type="button" (click)="sync('pull'); isNavCollapsed = true"><i class="bi bi-cloud-arrow-down me-2"></i>Pull from GitHub</button>
+                <button ngbDropdownItem type="button" (click)="sync('push'); isNavCollapsed = true"><i class="bi bi-cloud-arrow-up me-2"></i>Push everything</button>
+                <div class="dropdown-divider"></div>
+                <button ngbDropdownItem type="button" (click)="openSyncDialog('push'); isNavCollapsed = true"><i class="bi bi-list-check me-2"></i>Choose manuscripts…</button>
+              </div>
             </div>
           </li>
         }
@@ -169,8 +168,22 @@
         @if (editorBar) {
           <span class="tool-sep" aria-hidden="true"></span>
           @if (github.isConnected) {
-            <button class="btn btn-outline-secondary tool-btn" (click)="sync('pull')" [disabled]="isSyncing" title="Pull from GitHub"><i class="bi bi-cloud-arrow-down tool-icon"></i></button>
-            <button class="btn btn-outline-secondary tool-btn" (click)="sync('push')" [disabled]="isSyncing" title="Push everything to GitHub"><i class="bi bi-cloud-arrow-up tool-icon"></i></button>
+            <div ngbDropdown class="d-inline-block">
+              <button type="button" class="btn btn-outline-secondary tool-btn d-flex align-items-center justify-content-center gap-1" ngbDropdownToggle
+                [disabled]="isSyncing" title="Synchronise with GitHub" aria-label="Sync">
+                @if (isSyncing) {
+                  <span class="spinner-border spinner-border-sm"></span>
+                } @else {
+                  <i class="bi bi-cloud-arrow-up tool-icon"></i>
+                }
+              </button>
+              <div ngbDropdownMenu class="dropdown-menu-end">
+                <button ngbDropdownItem type="button" (click)="sync('pull')"><i class="bi bi-cloud-arrow-down me-2"></i>Pull from GitHub</button>
+                <button ngbDropdownItem type="button" (click)="sync('push')"><i class="bi bi-cloud-arrow-up me-2"></i>Push everything</button>
+                <div class="dropdown-divider"></div>
+                <button ngbDropdownItem type="button" (click)="openSyncDialog('push')"><i class="bi bi-list-check me-2"></i>Choose manuscripts…</button>
+              </div>
+            </div>
           }
           <a class="btn btn-outline-secondary tool-btn d-flex align-items-center justify-content-center" [routerLink]="['settings']" title="Settings"><i class="bi bi-gear tool-icon"></i></a>
         }
@@ -352,7 +365,7 @@
         <div class="modal-header bg-success text-white border-0">
           <h5 class="modal-title fw-bold">
             <i class="bi bi-list-check me-2"></i>
-            Handschriften {{ syncDialogAction === 'push' ? 'pushen' : 'pullen' }}
+            {{ syncDialogAction === 'push' ? 'Push' : 'Pull' }} manuscripts
           </h5>
           <button type="button" class="btn-close btn-close-white" (click)="showSyncDialog = false"></button>
         </div>
@@ -367,29 +380,29 @@
               </button>
             </div>
             <input type="text" class="form-control form-control-sm" style="max-width: 220px;"
-                   placeholder="Filter: Sigle / Region / ID" [(ngModel)]="syncFilterText">
+                   placeholder="Filter: siglum / region / id" [(ngModel)]="syncFilterText">
             @if (currentUserName) {
               <div class="form-check form-check-inline mb-0">
                 <input class="form-check-input" type="checkbox" id="onlyMine" [(ngModel)]="syncOnlyMine">
-                <label class="form-check-label small" for="onlyMine">Nur mir zugeteilt</label>
+                <label class="form-check-label small" for="onlyMine">Assigned to me only</label>
               </div>
             }
           </div>
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-            <button class="btn btn-sm btn-outline-secondary" (click)="selectAllVisible(true)">Alle sichtbaren</button>
-            <button class="btn btn-sm btn-outline-secondary" (click)="selectAllVisible(false)">Keine</button>
+            <button class="btn btn-sm btn-outline-secondary" (click)="selectAllVisible(true)">All visible</button>
+            <button class="btn btn-sm btn-outline-secondary" (click)="selectAllVisible(false)">None</button>
             @if (currentUserName) {
               <button class="btn btn-sm btn-outline-primary" (click)="assignSelectedToMe()" [disabled]="selectedManuscriptCount === 0">
-                Auswahl mir zuteilen
+                Assign selection to me
               </button>
             }
-            <span class="small text-muted ms-auto">{{ selectedManuscriptCount }} ausgewählt</span>
+            <span class="small text-muted ms-auto">{{ selectedManuscriptCount }} selected</span>
           </div>
 
           @if (loadingManuscripts) {
-            <div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Lade Handschriften…</div>
+            <div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading manuscripts…</div>
           } @else if (filteredManuscripts.length === 0) {
-            <div class="text-center text-muted py-4">Keine Handschriften gefunden.</div>
+            <div class="text-center text-muted py-4">No manuscripts found.</div>
           } @else {
             <div class="list-group">
               @for (m of filteredManuscripts; track m.id) {
@@ -398,14 +411,14 @@
                   <span class="flex-grow-1">
                     <span class="fw-medium">{{ m.sigle }}</span>
                     @if (m.region) { <span class="text-muted small">· {{ m.region }}</span> }
-                    @if (m.remoteOnly) { <span class="badge bg-info text-dark ms-1">nur GitHub</span> }
+                    @if (m.remoteOnly) { <span class="badge bg-info text-dark ms-1">GitHub only</span> }
                     @if (m.excluded) {
-                      <span class="badge bg-secondary ms-1" title="Von der GitHub-Synchronisation ausgenommen (zum Beispiel aus einem Repository importiert)">nicht synchronisiert</span>
+                      <span class="badge bg-secondary ms-1" title="Left out of the GitHub sync (for example imported from a repository)">not synced</span>
                       @if (syncDialogAction === 'push') {
-                        <button type="button" class="btn btn-link btn-sm py-0 ms-1" (click)="$event.preventDefault(); includeInSync(m)">einbeziehen</button>
+                        <button type="button" class="btn btn-link btn-sm py-0 ms-1" (click)="$event.preventDefault(); includeInSync(m)">include</button>
                       }
                     }
-                    @if (currentUserName && m.assigned.includes(currentUserName)) { <span class="badge bg-primary ms-1">mir zugeteilt</span> }
+                    @if (currentUserName && m.assigned.includes(currentUserName)) { <span class="badge bg-primary ms-1">assigned to me</span> }
                   </span>
                 </label>
               }
@@ -414,11 +427,11 @@
         </div>
         <div class="modal-footer border-0 bg-white">
           @if (syncDialogAction === 'pull') {
-            <small class="text-muted me-auto">Pull ersetzt die lokale Version der gewählten Handschriften.</small>
+            <small class="text-muted me-auto">Pull replaces the local copy of the chosen manuscripts.</small>
           }
-          <button type="button" class="btn btn-outline-secondary" (click)="showSyncDialog = false">Abbrechen</button>
+          <button type="button" class="btn btn-outline-secondary" (click)="showSyncDialog = false">Cancel</button>
           <button type="button" class="btn btn-success px-4 fw-medium" (click)="confirmSyncSelection()" [disabled]="selectedManuscriptCount === 0">
-            {{ syncDialogAction === 'push' ? 'Auswahl pushen' : 'Auswahl pullen' }} ({{ selectedManuscriptCount }})
+            {{ syncDialogAction === 'push' ? 'Push selection' : 'Pull selection' }} ({{ selectedManuscriptCount }})
             <i class="bi bi-check2-circle ms-1"></i>
           </button>
         </div>

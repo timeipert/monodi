@@ -195,7 +195,7 @@ export class AppComponent implements AfterViewInit {
       .filter(s => s && s.id)
       .map(s => ({
         id: s.id as string,
-        sigle: (Array.isArray(s.quellensigle) ? s.quellensigle.join(', ') : s.quellensigle) || '(ohne Sigle)',
+        sigle: (Array.isArray(s.quellensigle) ? s.quellensigle.join(', ') : s.quellensigle) || '(no siglum)',
         region: s.herkunftsregion || '',
         assigned: Array.isArray(s.assignedTo) ? s.assignedTo : [],
         remoteOnly: false,
@@ -273,7 +273,7 @@ export class AppComponent implements AfterViewInit {
     for (const m of this.manuscriptList) {
       if (selectedIds.has(m.id) && !m.assigned.includes(me)) m.assigned.push(me);
     }
-    alert(`${selectedIds.size} Handschrift(en) dir zugewiesen. Push die Auswahl, um es auf GitHub zu speichern.`);
+    alert(`${selectedIds.size} manuscript(s) assigned to you. Push the selection to save it on GitHub.`);
   }
 
   async confirmSyncSelection() {
@@ -309,7 +309,7 @@ export class AppComponent implements AfterViewInit {
     this.syncProgress = null;
     if (ok) {
       this.backupReminder.markBackup();
-      alert(`Push abgeschlossen: ${ids.size} Handschrift(en) auf GitHub aktualisiert.`);
+      alert(`Push finished: ${ids.size} manuscript(s) updated on GitHub.`);
     }
   }
 
