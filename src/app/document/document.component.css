@@ -706,7 +706,9 @@ ul {
   border-radius: var(--radius-lg);
 }
 .inspector-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: .25rem; margin-bottom: .75rem; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
-.inspector-tabs { display: flex; flex: 1 1 auto; min-width: 0; gap: .9rem; }
+/* The tabs may scroll sideways instead of running under the collapse button when the panel is narrow. */
+.inspector-tabs { display: flex; flex: 1 1 auto; min-width: 0; gap: .7rem; overflow-x: auto; scrollbar-width: none; }
+.inspector-tabs::-webkit-scrollbar { display: none; }
 .inspector-tabs button { padding: .6rem 0 .5rem; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .88rem; color: var(--color-text-muted); white-space: nowrap; cursor: pointer; }
 .inspector-tabs button:hover { color: var(--color-text); }
 .inspector-tabs button.active { color: var(--color-primary); border-bottom-color: var(--color-primary); }

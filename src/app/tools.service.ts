@@ -54,7 +54,7 @@ export interface ToolMenuItem {
 
 export interface Tool {
   callback?: () => void;
-  /** A tool with `menu` opens a text menu instead of running `callback`; `label` is shown next to the icon. */
+  /** A tool with `menu` opens a text menu instead of running `callback`; `label` is shown next to the icon; a tool without `menu` shows it only on wide windows. */
   menu?: ToolMenuItem[];
   label?: string;
   icon?: string;

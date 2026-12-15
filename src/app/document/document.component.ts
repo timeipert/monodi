@@ -1379,6 +1379,7 @@ export class DocumentComponent implements OnInit, DoCheck {
         {
           callback: () => { this.setViewMode('iiif'); },
           icon: 'image',
+          label: 'Scan',
           title: 'Scan Only',
           active: this.viewMode === 'iiif',
           group: 'scan'
@@ -1386,6 +1387,7 @@ export class DocumentComponent implements OnInit, DoCheck {
         {
           callback: () => { this.setViewMode('split'); },
           icon: 'layout-split',
+          label: 'Split',
           title: 'Split View',
           active: this.viewMode === 'split',
           group: 'scan'
@@ -1393,6 +1395,7 @@ export class DocumentComponent implements OnInit, DoCheck {
         {
           callback: () => { this.setViewMode('transcription'); },
           icon: 'music-note-list',
+          label: 'Transcription',
           title: 'Transcription Only',
           active: this.viewMode === 'transcription',
           group: 'scan'
@@ -1406,6 +1409,7 @@ export class DocumentComponent implements OnInit, DoCheck {
       {
         callback: () => { this.toggleSearchReplace(); },
         icon: 'search',
+        label: 'Search',
         title: 'Search and Replace (Ctrl+H)',
         active: this.isSearchReplaceOpen,
         group: 'edit'
@@ -1438,6 +1442,7 @@ export class DocumentComponent implements OnInit, DoCheck {
       {
         callback: () => { this.toggleReadOnly(); },
         icon: 'eye',
+        label: 'Read-only',
         title: 'Toggle Read-Only Mode',
         group: 'view'
       },
