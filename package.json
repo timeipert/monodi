@@ -13,6 +13,7 @@
     "test:layout": "node scripts/layout-e2e.mjs",
     "test:cover": "node scripts/cover-e2e.mjs && node scripts/volume-rules-e2e.mjs && node scripts/arrange-e2e.mjs",
     "test:description": "node scripts/description-e2e.mjs",
+    "test:place-date": "node scripts/place-date-e2e.mjs",
     "test:fields": "node scripts/fields-e2e.mjs",
     "test:guido": "node scripts/guido-import-e2e.mjs",
     "test:replace": "node scripts/replace-e2e.mjs",

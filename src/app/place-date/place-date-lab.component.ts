@@ -1,0 +1,1115 @@
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, NgZone, OnDestroy, OnInit, Output, ViewChild } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import * as localforage from 'localforage';
+
+import { APIService, Source } from '../api.service';
+import { StatusLineService } from '../status-line.service';
+import { User, UserService } from '../user.service';
+import { MetadataPatch } from '../metadata-patch';
+import { DateCertainty, FuzzyDate, PART_LABELS, describeDate, manualDate, parseDate, partYears, toEdtf, toTei } from './date-parse';
+import { GAZETTEER, norm } from './gazetteer';
+import { FuzzyPlace, LatLon, MapView, PlaceCertainty, areaFromRing, circlePolygon, distanceKm, fitView, parseCoordinates, pixelsPerKm, project, unproject } from './geo';
+import { LabFilter, LabRow, NO_FILTER, buildRows, datePatch, filterActive, hasProposal, histogram, matchRow, placePatch, yearRange } from './lab-data';
+import { describePlace, parsePlace } from './place-parse';
+import { DEMO_SOURCES } from './demo-sources';
+import { ATLAS_PACKS, AtlasPack, RegionDef, expandAtlasAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
+import { downloadBlob } from '../download';
+
+/** Tools of the map. `pan` moves the map; the others draw. */
+export type MapTool = 'pan' | 'filter' | 'point' | 'region' | 'area';
+
+/** Browser storage key of the region library. */
+const LIBRARY_KEY = 'monodi_place_regions';
+/** Browser storage key of the ids of the atlas packs that are switched on. */
+const PACKS_KEY = 'monodi_place_region_packs';
+
+interface Pending {
+  /** `undefined`: untouched. `null`: clear. */
+  place?: FuzzyPlace | null;
+  placeBy?: 'parser' | 'hand';
+  date?: FuzzyDate | null;
+  dateBy?: 'parser' | 'hand';
+}
+
+/** What the map draws for one source. */
+interface Mark {
+  id: string;
+  sigle: string;
+  x: number;
+  y: number;
+  /** Pixel radii; at least a few pixels so that a point is visible when the map shows all of Europe. */
+  rOuter: number;
+  rCore: number;
+  coreFrac: number;
+  kind: 'point' | 'region' | 'area';
+  /** SVG path of an area's outline. */
+  path?: string;
+  state: 'core' | 'outer' | 'none';
+  selected: boolean;
+  certainty: PlaceCertainty;
+  title: string;
+}
+
+interface TimeBar { x: number; w: number; h: number; y: number }
+interface TimeRow { id: string; sigle: string; y: number; coreX: number; coreW: number; outerX: number; outerW: number; openLeft: boolean; openRight: boolean; state: 'core' | 'outer' | 'none'; selected: boolean; certainty: DateCertainty }
+
+type TimeDrag = 'coreFrom' | 'coreTo' | 'earliest' | 'latest';
+type MapDrag = 'centre' | 'core' | 'outer' | 'vertex';
+
+const HIST_H = 54;
+const ROW_H = 7;
+const AXIS_H = 20;
+const TL_PAD = 14;
+
+/**
+ * Experimental view of the sources on a map and a time axis, with filters drawn on both, and an editor that sets the
+ * place of a source on the map (an exact point, or a region with a soft edge) and its date on the time axis, in the
+ * standard forms of the metadata (Geo URI for places, EDTF and TEI for dates). Free-text places and dates are read
+ * automatically (`place-parse.ts`, `date-parse.ts`); the reading is shown and written only when accepted.
+ * Explanation: `documentation/PLACE-DATE-LAB.md`.
+ */
+@Component({
+  selector: 'app-place-date-lab',
+  templateUrl: './place-date-lab.component.html',
+  styleUrls: ['./place-date-lab.component.css'],
+  imports: [FormsModule, DecimalPipe],
+})
+export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
+  /** The stored data changed (a save): the page around reloads its list. */
+  @Output() changed = new EventEmitter<void>();
+
+  @ViewChild('mapBox') private mapBox?: ElementRef<HTMLElement>;
+  @ViewChild('landCanvas') private canvas?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('tlBox') private tlBox?: ElementRef<HTMLElement>;
+
+  readonly Math = Math;
+  loading = true;
+  loadError = '';
+  demo = false;
+  saveBusy = false;
+
+  private user: User | null = null;
+  private sources: Source[] = [];
+  private baseRows: LabRow[] = [];
+  pending = new Map<string, Pending>();
+  /** The rows as the map and the time axis show them: stored or parsed values with the pending edits on top. */
+  rows: LabRow[] = [];
+  matches = new Map<string, 'core' | 'outer' | 'none'>();
+
+  selectedId = '';
+  tool: MapTool = 'pan';
+  /** Blur of a region drawn on the map: the soft edge is this share of the core radius. */
+  drawBlur = 0.6;
+  filter: LabFilter = { ...NO_FILTER };
+  hint = '';
+  tableQuery = '';
+
+  // map
+  view: MapView = fitView([], 800, 520);
+  marks: Mark[] = [];
+  filterCircle: { x: number; y: number; r: number } | null = null;
+  private land: number[][][][] = [];
+  private mapDrag: { kind: 'pan' | 'draw' | MapDrag; startX: number; startY: number; view: MapView; cx?: number; cy?: number; lat?: number; lon?: number; index?: number } | null = null;
+  /** Corners of the area being drawn (tool "Place: area"), and where the pointer is. */
+  draft: LatLon[] = [];
+  draftPath = '';
+  private draftCursor: { x: number; y: number } | null = null;
+  /** Corner handles and edge-middle handles of the selected area. */
+  vertexHandles: { x: number; y: number; i: number }[] = [];
+  midHandles: { x: number; y: number; i: number }[] = [];
+
+  // region library
+  /** The areas drawn or imported by the user; stored in the browser. */
+  library: RegionDef[] = [];
+  /** `library` plus the entries of the packs that are switched on: what the parser reads against. */
+  fullLibrary: RegionDef[] = [];
+  readonly packs = ATLAS_PACKS;
+  packState: Record<string, { on: boolean; loading: boolean; error: boolean; count: number }> = {};
+  private packDefs = new Map<string, RegionDef[]>();
+  /** Text of the search box above the library list. */
+  libSearch = '';
+  libName = '';
+  libAliases = '';
+  libFrom: number | null = null;
+  libTo: number | null = null;
+  libNote = '';
+  showLibrary = false;
+  private resizeObs?: ResizeObserver;
+
+  // time axis
+  tlWidth = 800;
+  range = { from: 1000, to: 1500 };
+  bars: TimeBar[] = [];
+  timeRows: TimeRow[] = [];
+  ticks: { x: number; label: string; major: boolean }[] = [];
+  windowRect: { x: number; w: number } | null = null;
+  tlHeight = HIST_H + AXIS_H;
+  readonly histH = HIST_H;
+  readonly axisH = AXIS_H;
+  readonly tlPad = TL_PAD;
+  private tlDrag: { kind: 'brush' | TimeDrag; startYear: number } | null = null;
+
+  // editor
+  placeInput = '';
+  dateInput = '';
+  readonly centuries = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+  readonly parts = PART_LABELS;
+  edCentury = 13;
+  edPart = 'whole';
+
+  constructor(
+    private api: APIService,
+    private userService: UserService,
+    private statusLine: StatusLineService,
+    private cdr: ChangeDetectorRef,
+    private zone: NgZone,
+  ) {}
+
+  ngOnInit(): void {
+    this.userService.user.subscribe((u) => {
+      this.user = u;
+      if (u && !this.demo) void this.load();
+    });
+    void this.loadLand();
+    void this.loadLibrary();
+  }
+
+  ngAfterViewInit(): void {
+    this.resizeObs = new ResizeObserver(() => this.zone.run(() => this.onResize()));
+    if (this.mapBox) this.resizeObs.observe(this.mapBox.nativeElement);
+    if (this.tlBox) this.resizeObs.observe(this.tlBox.nativeElement);
+    // measured after this change-detection pass: the sizes feed bindings that were already checked
+    setTimeout(() => this.onResize());
+  }
+
+  ngOnDestroy(): void {
+    this.resizeObs?.disconnect();
+  }
+
+  get hasPending(): boolean {
+    return this.pending.size > 0;
+  }
+
+  // ---------------------------------------------------------------- loading and saving
+
+  async load(): Promise<void> {
+    if (!this.user) return;
+    this.loading = true;
+    this.loadError = '';
+    try {
+      const res = await firstValueFrom(this.api.listSources(this.user.token));
+      if (res.kind !== 'SourcesRetrieved') { this.loadError = 'The sources could not be read.'; return; }
+      this.sources = res.sources;
+      this.pending.clear();
+      this.rebuild(true);
+    } catch (e) {
+      this.loadError = String((e as Error)?.message ?? e);
+    } finally {
+      this.loading = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  useDemo(on: boolean): void {
+    this.demo = on;
+    this.pending.clear();
+    this.selectedId = '';
+    this.filter = { ...NO_FILTER };
+    if (on) {
+      this.sources = DEMO_SOURCES;
+      this.loading = false;
+      this.rebuild(true);
+    } else {
+      void this.load();
+    }
+  }
+
+  async save(): Promise<void> {
+    if (!this.user || this.demo || this.pending.size === 0) return;
+    const patches: MetadataPatch[] = [];
+    for (const [id, p] of this.pending) {
+      const fields: Record<string, string> = {};
+      if (p.place !== undefined) Object.assign(fields, placePatch(p.place, p.placeBy ?? 'hand'));
+      if (p.date !== undefined) Object.assign(fields, datePatch(p.date, p.dateBy ?? 'hand'));
+      patches.push({ id, fields });
+    }
+    this.saveBusy = true;
+    try {
+      const res = await firstValueFrom(this.api.updateSourcesMetadata(this.user.token, patches));
+      if (res.kind === 'MetadataUpdated') {
+        this.statusLine.success(`Saved place and date of ${res.updated} ${res.updated === 1 ? 'source' : 'sources'}.`);
+        this.changed.emit();
+        await this.load();
+      } else {
+        this.statusLine.error('Saving failed. The edits are still here.');
+      }
+    } finally {
+      this.saveBusy = false;
+    }
+  }
+
+  discard(): void {
+    this.pending.clear();
+    this.rebuild(false);
+  }
+
+  // ---------------------------------------------------------------- derived data
+
+  private rebuild(refit: boolean): void {
+    this.baseRows = buildRows(this.sources, this.fullLibrary);
+    this.applyPending();
+    if (refit) this.fitMap();
+    this.recompute();
+  }
+
+  private applyPending(): void {
+    this.rows = this.baseRows.map((r) => {
+      const p = this.pending.get(r.id);
+      if (!p) return r;
+      return {
+        ...r,
+        place: p.place !== undefined ? p.place : r.place,
+        placeOrigin: p.place !== undefined ? (p.place ? 'stored' : 'none') : r.placeOrigin,
+        date: p.date !== undefined ? p.date : r.date,
+        dateOrigin: p.date !== undefined ? (p.date ? 'stored' : 'none') : r.dateOrigin,
+      };
+    });
+  }
+
+  private edit(id: string, change: Partial<Pending>): void {
+    this.pending.set(id, { ...(this.pending.get(id) ?? {}), ...change });
+    this.applyPending();
+    this.recompute();
+  }
+
+  recompute(): void {
+    this.matches = new Map(this.rows.map((r) => [r.id, matchRow(r, this.filter)]));
+    this.buildMarks();
+    this.buildTimeline();
+    this.drawLand();
+    this.cdr.markForCheck();
+  }
+
+  get shownRows(): LabRow[] {
+    const q = this.tableQuery.trim().toLowerCase();
+    return this.rows.filter((r) => {
+      if (filterActive(this.filter) && this.matches.get(r.id) === 'none') return false;
+      return !q || r.sigle.toLowerCase().includes(q) || r.placeText.toLowerCase().includes(q) || r.dateText.toLowerCase().includes(q);
+    });
+  }
+
+  get matchCount(): number {
+    return this.rows.filter((r) => this.matches.get(r.id) !== 'none').length;
+  }
+
+  get readCounts(): { places: number; dates: number; total: number } {
+    return {
+      total: this.rows.length,
+      places: this.rows.filter((r) => r.place).length,
+      dates: this.rows.filter((r) => r.date).length,
+    };
+  }
+
+  /** Rows with a reading of the text that is neither stored nor pending. */
+  get acceptable(): LabRow[] {
+    return this.rows.filter((r) => hasProposal(r) && !this.isPending(r.id));
+  }
+
+  get selected(): LabRow | undefined {
+    return this.rows.find((r) => r.id === this.selectedId);
+  }
+
+  select(id: string): void {
+    this.selectedId = this.selectedId === id ? '' : id;
+    const r = this.selected;
+    this.placeInput = r?.placeText ?? '';
+    this.dateInput = r?.dateText ?? '';
+    this.hint = '';
+    if (r?.date) {
+      const c = Math.ceil(r.date.coreFrom / 100);
+      if (this.centuries.includes(c)) this.edCentury = c;
+    }
+    this.recompute();
+  }
+
+  // ---------------------------------------------------------------- accept readings
+
+  /** What to write for a row: the reading of a text with nothing stored, or the newer reading of a stored one. */
+  private proposalOf(r: LabRow): Partial<Pending> {
+    const change: Partial<Pending> = {};
+    if (r.placeOrigin === 'parsed' && r.place) { change.place = r.place; change.placeBy = 'parser'; }
+    else if (r.placeChanged && r.placeParse) { change.place = r.placeParse.place; change.placeBy = 'parser'; }
+    if (r.dateOrigin === 'parsed' && r.date) { change.date = r.date; change.dateBy = 'parser'; }
+    else if (r.dateChanged && r.dateParse) { change.date = r.dateParse; change.dateBy = 'parser'; }
+    return change;
+  }
+
+  acceptRow(r: LabRow): void {
+    const change = this.proposalOf(r);
+    if (Object.keys(change).length) this.edit(r.id, change);
+  }
+
+  acceptAll(): void {
+    for (const r of this.acceptable) this.pending.set(r.id, { ...(this.pending.get(r.id) ?? {}), ...this.proposalOf(r) });
+    this.applyPending();
+    this.recompute();
+  }
+
+  isPending(id: string): boolean {
+    return this.pending.has(id);
+  }
+
+  describePlace = describePlace;
+  describeDate = describeDate;
+
+  // ---------------------------------------------------------------- map
+
+  private async loadLand(): Promise<void> {
+    try {
+      const res = await fetch('assets/place-date/europe.geojson');
+      const gj = await res.json();
+      const polys: number[][][][] = [];
+      for (const f of gj.features) {
+        const g = f.geometry;
+        const list = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+        for (const p of list) polys.push(p);
+      }
+      this.land = polys;
+      this.drawLand();
+    } catch {
+      // the map still works without the outlines
+    }
+  }
+
+  private onResize(): void {
+    const mb = this.mapBox?.nativeElement;
+    if (mb && mb.clientWidth > 0) {
+      const w = mb.clientWidth;
+      const h = mb.clientHeight;
+      if (w !== this.view.width || h !== this.view.height) {
+        this.view = { ...this.view, width: w, height: h };
+        const c = this.canvas?.nativeElement;
+        if (c) {
+          const dpr = window.devicePixelRatio || 1;
+          c.width = Math.round(w * dpr);
+          c.height = Math.round(h * dpr);
+        }
+      }
+    }
+    const tb = this.tlBox?.nativeElement;
+    if (tb && tb.clientWidth > 0) this.tlWidth = tb.clientWidth;
+    this.recompute();
+  }
+
+  fitMap(): void {
+    const pts = this.rows.filter((r) => r.place).map((r) => ({ lat: r.place!.lat, lon: r.place!.lon }));
+    this.view = fitView(pts, this.view.width, this.view.height, 50);
+    this.recompute();
+  }
+
+  zoom(factor: number, cx = this.view.width / 2, cy = this.view.height / 2): void {
+    const before = unproject(this.view, cx, cy);
+    const next: MapView = { ...this.view, worldPx: Math.max(300, Math.min(200000, this.view.worldPx * factor)) };
+    const p = project(next, before.lat, before.lon);
+    const centre = unproject(next, next.width / 2 - (cx - p.x), next.height / 2 - (cy - p.y));
+    this.view = { ...next, lat: centre.lat, lon: centre.lon };
+    this.recompute();
+  }
+
+  private drawLand(): void {
+    const c = this.canvas?.nativeElement;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, this.view.width, this.view.height);
+    ctx.fillStyle = '#eceae1';
+    ctx.strokeStyle = '#b7b3a3';
+    ctx.lineWidth = 0.7;
+    // graticule every 5 degrees, lightly
+    ctx.strokeStyle = 'rgba(120,120,120,0.12)';
+    for (let lat = 30; lat <= 70; lat += 5) {
+      const a = project(this.view, lat, this.view.lon - 90);
+      const b = project(this.view, lat, this.view.lon + 90);
+      ctx.beginPath(); ctx.moveTo(0, a.y); ctx.lineTo(this.view.width, b.y); ctx.stroke();
+    }
+    for (let lon = -20; lon <= 40; lon += 5) {
+      const a = project(this.view, 75, lon);
+      const b = project(this.view, 25, lon);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.strokeStyle = '#b7b3a3';
+    for (const poly of this.land) {
+      ctx.beginPath();
+      for (const ring of poly) {
+        ring.forEach((pt, i) => {
+          const p = project(this.view, pt[1], pt[0]);
+          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+      }
+      ctx.fill('evenodd');
+      ctx.stroke();
+    }
+  }
+
+  private buildMarks(): void {
+    const marks: Mark[] = [];
+    for (const r of this.rows) {
+      if (!r.place) continue;
+      const p = r.place;
+      const c = project(this.view, p.lat, p.lon);
+      const ppk = pixelsPerKm(this.view, p.lat);
+      const rOuter = p.kind === 'area' ? 0 : Math.max(p.outerKm * ppk, 4);
+      const rCore = p.kind === 'region' ? Math.min(p.coreKm * ppk, rOuter) : 0;
+      const path = p.polygon ? 'M' + p.polygon.map((v) => { const q = project(this.view, v[0], v[1]); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join('L') + 'Z' : undefined;
+      marks.push({
+        id: r.id, sigle: r.sigle, x: c.x, y: c.y, rOuter, rCore, path,
+        coreFrac: rOuter > 0 ? rCore / rOuter : 0,
+        kind: p.kind, state: this.matches.get(r.id) ?? 'core', selected: r.id === this.selectedId, certainty: p.certainty,
+        title: `${r.sigle}: ${describePlace(p)}${r.placeText ? ` (text: ${r.placeText})` : ''}`,
+      });
+    }
+    // the selected mark is drawn last, on top
+    marks.sort((a, b) => Number(a.selected) - Number(b.selected));
+    this.marks = marks;
+    this.buildAreaHandles();
+    this.buildDraft();
+    const f = this.filter.circle;
+    if (f) {
+      const c = project(this.view, f.lat, f.lon);
+      this.filterCircle = { x: c.x, y: c.y, r: f.radiusKm * pixelsPerKm(this.view, f.lat) };
+    } else {
+      this.filterCircle = null;
+    }
+  }
+
+  get selectedMark(): Mark | undefined {
+    return this.marks.find((m) => m.selected);
+  }
+
+  private pointer(ev: PointerEvent): { x: number; y: number } {
+    const rect = (ev.currentTarget as Element).closest('.lab-map')!.getBoundingClientRect();
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+  }
+
+  onMapDown(ev: PointerEvent): void {
+    if (ev.button !== 0) return;
+    const { x, y } = this.pointer(ev);
+    // a press on a mark in the move tool is a click that selects the source, not the start of a drag
+    if (this.tool === 'pan' && (ev.target as Element).closest('.mark')) return;
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    const g = unproject(this.view, x, y);
+    if (this.tool === 'pan') {
+      this.mapDrag = { kind: 'pan', startX: x, startY: y, view: this.view };
+    } else if (this.tool === 'filter') {
+      this.mapDrag = { kind: 'draw', startX: x, startY: y, view: this.view, lat: g.lat, lon: g.lon };
+    } else if (!this.selected) {
+      this.hint = 'Select a source in the table first; then draw its place here.';
+    } else if (this.tool === 'area') {
+      this.addCorner(x, y, g);
+    } else if (this.tool === 'point') {
+      this.setPlace({ lat: g.lat, lon: g.lon, coreKm: 0, outerKm: 5, kind: 'point', certainty: 'high', label: this.nameNear(g.lat, g.lon) }, 'hand');
+    } else {
+      this.mapDrag = { kind: 'draw', startX: x, startY: y, view: this.view, lat: g.lat, lon: g.lon };
+    }
+    ev.preventDefault();
+  }
+
+  onMapMove(ev: PointerEvent): void {
+    const d = this.mapDrag;
+    const { x, y } = this.pointer(ev);
+    if (this.tool === 'area' && this.draft.length) { this.draftCursor = { x, y }; this.buildDraft(); this.cdr.markForCheck(); }
+    if (!d) return;
+    if (d.kind === 'vertex') {
+      const sel = this.selected?.place;
+      if (!sel?.polygon || d.index === undefined) return;
+      const g = unproject(this.view, x, y);
+      const ring = sel.polygon.map((v, i) => (i === d.index ? [g.lat, g.lon] as LatLon : v));
+      this.setPlace(areaFromRing(ring, sel.label, sel.certainty), 'hand');
+      return;
+    }
+    if (d.kind === 'pan') {
+      const c = unproject(d.view, d.view.width / 2 - (x - d.startX), d.view.height / 2 - (y - d.startY));
+      this.view = { ...d.view, lat: c.lat, lon: c.lon };
+      this.recompute();
+      return;
+    }
+    const g = unproject(this.view, x, y);
+    if (d.kind === 'draw') {
+      const km = distanceKm(d.lat!, d.lon!, g.lat, g.lon);
+      if (this.tool === 'filter') {
+        this.filter = { ...this.filter, circle: { lat: d.lat!, lon: d.lon!, radiusKm: Math.max(km, 3) } };
+        this.recompute();
+      } else if (this.tool === 'region') {
+        const core = Math.max(km, 2);
+        const base = this.selected?.place;
+        this.setPlace({ lat: d.lat!, lon: d.lon!, coreKm: core, outerKm: core * (1 + this.drawBlur) + 2, kind: 'region', certainty: base?.certainty ?? 'medium', label: this.nameNear(d.lat!, d.lon!, 'region around ') }, 'hand');
+      }
+      return;
+    }
+    // dragging a handle of the selected place
+    const sel = this.selected?.place;
+    if (!sel) return;
+    if (d.kind === 'centre' && sel.polygon) {
+      // move the whole outline
+      const dLat = g.lat - sel.lat;
+      const dLon = g.lon - sel.lon;
+      this.setPlace({ ...sel, lat: g.lat, lon: g.lon, polygon: sel.polygon.map((v) => [v[0] + dLat, v[1] + dLon] as LatLon), regionId: undefined }, 'hand');
+    } else if (d.kind === 'centre') {
+      this.setPlace({ ...sel, lat: g.lat, lon: g.lon }, 'hand', false);
+    } else {
+      const km = distanceKm(sel.lat, sel.lon, g.lat, g.lon);
+      if (d.kind === 'core') {
+        const core = Math.min(km, sel.outerKm);
+        this.setPlace({ ...sel, coreKm: core, kind: core > 0.5 ? 'region' : sel.kind }, 'hand', false);
+      } else {
+        const outer = Math.max(km, 1);
+        this.setPlace({ ...sel, outerKm: outer, coreKm: Math.min(sel.coreKm, outer), kind: outer > 25 ? 'region' : sel.kind }, 'hand', false);
+      }
+    }
+  }
+
+  onMapUp(): void {
+    this.mapDrag = null;
+  }
+
+  // ---------------------------------------------------------------- areas (polygons with a sharp edge)
+
+  /** One click of the area tool: a new corner; a click at the first corner or twice at the same spot closes the outline. */
+  private addCorner(x: number, y: number, g: { lat: number; lon: number }): void {
+    if (this.draft.length >= 3) {
+      const first = project(this.view, this.draft[0][0], this.draft[0][1]);
+      if (Math.hypot(first.x - x, first.y - y) <= 10) { this.closeDraft(); return; }
+    }
+    if (this.draft.length) {
+      const last = project(this.view, this.draft[this.draft.length - 1][0], this.draft[this.draft.length - 1][1]);
+      if (Math.hypot(last.x - x, last.y - y) <= 6) {
+        if (this.draft.length >= 3) this.closeDraft();   // a double click ends the outline
+        return;
+      }
+    }
+    this.draft = [...this.draft, [g.lat, g.lon]];
+    this.hint = this.draft.length < 3 ? 'Click the next corner.' : 'Click more corners. Enter, a double click or a click on the first corner closes the outline; Escape cancels.';
+    this.buildDraft();
+  }
+
+  closeDraft(): void {
+    if (this.draft.length < 3) { this.cancelDraft(); return; }
+    const base = this.selected?.place;
+    const label = this.selected?.placeText || 'area';
+    this.setPlace(areaFromRing(this.draft, label, base?.certainty ?? 'high'), 'hand');
+    this.draft = [];
+    this.draftCursor = null;
+    this.hint = '';
+    this.buildDraft();
+    this.tool = 'pan';
+  }
+
+  cancelDraft(): void {
+    this.draft = [];
+    this.draftCursor = null;
+    this.hint = '';
+    this.buildDraft();
+    this.cdr.markForCheck();
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onKey(ev: KeyboardEvent): void {
+    if (!this.draft.length) return;
+    if (ev.key === 'Enter') { ev.preventDefault(); this.closeDraft(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); this.cancelDraft(); }
+  }
+
+  private buildDraft(): void {
+    if (!this.draft.length) { this.draftPath = ''; return; }
+    const pts = this.draft.map((v) => project(this.view, v[0], v[1]));
+    if (this.draftCursor) pts.push(this.draftCursor);
+    this.draftPath = 'M' + pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('L');
+  }
+
+  get draftPoints(): { x: number; y: number }[] {
+    return this.draft.map((v) => project(this.view, v[0], v[1]));
+  }
+
+  private buildAreaHandles(): void {
+    const ring = this.selected?.place?.polygon;
+    if (!ring) { this.vertexHandles = []; this.midHandles = []; return; }
+    const pts = ring.map((v) => project(this.view, v[0], v[1]));
+    this.vertexHandles = pts.map((q, i) => ({ x: q.x, y: q.y, i }));
+    this.midHandles = pts.map((q, i) => { const n = pts[(i + 1) % pts.length]; return { x: (q.x + n.x) / 2, y: (q.y + n.y) / 2, i }; });
+  }
+
+  startVertex(ev: PointerEvent, i: number): void {
+    ev.stopPropagation();
+    ev.preventDefault();
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    this.mapDrag = { kind: 'vertex', startX: 0, startY: 0, view: this.view, index: i };
+  }
+
+  /** Dragging the middle of an edge makes a new corner there. */
+  startMid(ev: PointerEvent, i: number): void {
+    const sel = this.selected?.place;
+    if (!sel?.polygon) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    const a = sel.polygon[i];
+    const b = sel.polygon[(i + 1) % sel.polygon.length];
+    const ring = [...sel.polygon.slice(0, i + 1), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as LatLon, ...sel.polygon.slice(i + 1)];
+    this.setPlace(areaFromRing(ring, sel.label, sel.certainty), 'hand');
+    // the handle of the new corner takes over the drag
+    this.mapDrag = { kind: 'vertex', startX: 0, startY: 0, view: this.view, index: i + 1 };
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+  }
+
+  /** Right click on a corner removes it (an outline keeps at least three). */
+  removeVertex(ev: MouseEvent, i: number): void {
+    ev.preventDefault();
+    const sel = this.selected?.place;
+    if (!sel?.polygon || sel.polygon.length <= 3) return;
+    this.setPlace(areaFromRing(sel.polygon.filter((_, k) => k !== i), sel.label, sel.certainty), 'hand');
+  }
+
+  /** A rough circle or a point becomes an outline with 32 corners that can be reshaped to the real extent. */
+  makeAreaFromCircle(): void {
+    const p = this.selected?.place;
+    if (!p || p.polygon) return;
+    const r = p.kind === 'region' ? Math.max(p.coreKm, p.outerKm * 0.6) : Math.max(p.outerKm, 5);
+    this.setPlace(areaFromRing(circlePolygon(p.lat, p.lon, r, 32), p.label, p.certainty), 'hand');
+    this.hint = 'Drag the corners to the real extent. Drag the middle of an edge to add a corner; right click a corner removes it.';
+    this.cdr.markForCheck();
+  }
+
+  // ---------------------------------------------------------------- region library
+
+  private async loadLibrary(): Promise<void> {
+    try {
+      const stored = await localforage.getItem<RegionDef[]>(LIBRARY_KEY);
+      if (Array.isArray(stored)) this.library = stored;
+      const on = (await localforage.getItem<string[]>(PACKS_KEY)) ?? [];
+      this.fullLibrary = this.library;
+      await Promise.all(this.packs.filter((p) => on.includes(p.id)).map((p) => this.loadPack(p)));
+    } catch {
+      // without storage the library lives only while the page is open
+    }
+    this.refreshLibrary();
+  }
+
+  /** The parser's library is a new array whenever an entry or a pack changes (its index is cached per array). */
+  private refreshLibrary(): void {
+    this.fullLibrary = [...this.library, ...[...this.packDefs.values()].flat()];
+    this.searchLibrary();
+    if (this.sources.length) this.rebuild(false);
+    this.cdr.markForCheck();
+  }
+
+  private async loadPack(pack: AtlasPack): Promise<void> {
+    this.packState[pack.id] = { on: true, loading: true, error: false, count: 0 };
+    this.cdr.markForCheck();
+    try {
+      const res = await fetch(pack.file);
+      if (!res.ok) throw new Error(String(res.status));
+      const defs = libraryFromGeoJson(await res.text()).regions.map((d) => ({ ...expandAtlasAliases(d, pack.kind), pack: pack.id }));
+      this.packDefs.set(pack.id, defs);
+      this.packState[pack.id] = { on: true, loading: false, error: false, count: defs.length };
+    } catch {
+      this.packState[pack.id] = { on: false, loading: false, error: true, count: 0 };
+    }
+  }
+
+  async togglePack(pack: AtlasPack): Promise<void> {
+    if (this.packState[pack.id]?.on) {
+      this.packDefs.delete(pack.id);
+      this.packState[pack.id] = { on: false, loading: false, error: false, count: 0 };
+    } else {
+      await this.loadPack(pack);
+    }
+    try { await localforage.setItem(PACKS_KEY, this.packs.filter((p) => this.packState[p.id]?.on).map((p) => p.id)); } catch { /* see loadLibrary */ }
+    this.refreshLibrary();
+  }
+
+  /** Entries that match the search box (at most 40 are shown): without a search the user's own, with one also the packs'. */
+  libraryMatches: { defs: RegionDef[]; total: number } = { defs: [], total: 0 };
+  private searchKeys = new WeakMap<RegionDef, string>();
+
+  searchLibrary(): void {
+    const q = norm(this.libSearch);
+    const key = (d: RegionDef): string => {
+      let k = this.searchKeys.get(d);
+      if (k === undefined) { k = norm([d.name, ...d.aliases].join(' | ')); this.searchKeys.set(d, k); }
+      return k;
+    };
+    const hit = q ? this.fullLibrary.filter((d) => key(d).includes(q)) : this.library;
+    this.libraryMatches = { defs: hit.slice(0, 40), total: hit.length };
+  }
+
+  private async persistLibrary(): Promise<void> {
+    try { await localforage.setItem(LIBRARY_KEY, this.library); } catch { /* see loadLibrary */ }
+    this.refreshLibrary();
+  }
+
+  /** The selected source's outline, with a name, becomes an entry of the library that every source can use by name. */
+  saveToLibrary(): void {
+    const p = this.selected?.place;
+    const name = this.libName.trim();
+    if (!p?.polygon || !name) { this.hint = 'Draw an area and give it a name first.'; return; }
+    const from = this.libFrom ?? undefined;
+    const to = this.libTo ?? undefined;
+    const def: RegionDef = {
+      id: regionId(name, from, to), name,
+      aliases: this.libAliases.split(',').map((a) => a.trim()).filter(Boolean),
+      polygon: p.polygon, from, to, note: this.libNote.trim() || undefined, source: 'drawn in the place-and-date lab',
+    };
+    this.library = upsertRegion(this.library, def);
+    this.hint = '';
+    this.statusLine.success(`"${name}" is in the region library. Every source whose place text says "${name}" now reads it as this area.`);
+    void this.persistLibrary();
+  }
+
+  useRegion(def: RegionDef): void {
+    if (!this.selectedId) { this.hint = 'Select a source first.'; return; }
+    // an outline of an atlas is a scholar's reading of the boundaries, not a certainty
+    this.setPlace(areaFromRing(def.polygon, def.name, def.pack ? 'medium' : 'high', def.id), 'hand');
+  }
+
+  deleteRegion(id: string): void {
+    this.library = removeRegion(this.library, id);
+    void this.persistLibrary();
+  }
+
+  exportLibrary(): void {
+    downloadBlob(new Blob([libraryToGeoJson(this.library)], { type: 'application/geo+json' }), 'monodi-regions.geojson');
+  }
+
+  async importLibrary(ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const { regions, skipped } = libraryFromGeoJson(await file.text(), file.name.replace(/\.[^.]+$/, ''));
+    if (!regions.length) { this.statusLine.warning('No area with a name and an outline found in this file.'); return; }
+    for (const r of regions) this.library = upsertRegion(this.library, r);
+    this.statusLine.success(`Imported ${regions.length} ${regions.length === 1 ? 'area' : 'areas'}${skipped ? `, ${skipped} skipped (no name or no outline)` : ''}.`);
+    await this.persistLibrary();
+  }
+
+  get selectedIsArea(): boolean {
+    return !!this.selected?.place?.polygon;
+  }
+
+  startHandle(ev: PointerEvent, kind: MapDrag): void {
+    ev.stopPropagation();
+    ev.preventDefault();
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    this.mapDrag = { kind, startX: 0, startY: 0, view: this.view };
+  }
+
+  onWheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    const rect = (ev.currentTarget as Element).getBoundingClientRect();
+    this.zoom(ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX - rect.left, ev.clientY - rect.top);
+  }
+
+  clickMark(ev: MouseEvent, id: string): void {
+    if (this.tool !== 'pan') return;
+    ev.stopPropagation();
+    this.select(id);
+  }
+
+  clearFilterCircle(): void {
+    this.filter = { ...this.filter, circle: null };
+    this.recompute();
+  }
+
+  /** The name of the nearest gazetteer city within 25 km, else the coordinates. */
+  private nameNear(lat: number, lon: number, prefix = ''): string {
+    let best: { name: string; d: number } | null = null;
+    for (const e of GAZETTEER) {
+      if (e.kind !== 'point') continue;
+      const d = distanceKm(lat, lon, e.lat, e.lon);
+      if (d < 25 && (!best || d < best.d)) best = { name: e.name, d };
+    }
+    return best ? prefix + best.name : `${prefix}${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+  }
+
+  setTool(t: MapTool): void {
+    if (this.tool === 'area' && t !== 'area') this.cancelDraft();
+    this.tool = t;
+    const needsSource = t === 'point' || t === 'region' || t === 'area';
+    this.hint = needsSource && !this.selected ? 'Select a source in the table first; then draw its place here.'
+      : t === 'area' ? 'Click the corners of the area. Enter, a double click or a click on the first corner closes it.' : '';
+  }
+
+  // ---------------------------------------------------------------- place editor
+
+  private setPlace(place: FuzzyPlace | null, by: 'parser' | 'hand', _refreshInput = false): void {
+    // the text field keeps the catalogue text; the name of the place has its own field
+    const id = this.selectedId;
+    if (!id) return;
+    this.edit(id, { place, placeBy: by });
+  }
+
+  /** Year of the selected source's date, to choose among outlines that hold in different centuries. */
+  private get selectedYear(): number | undefined {
+    const d = this.selected?.date ?? this.selected?.dateParse;
+    return d ? Math.round((d.coreFrom + d.coreTo) / 2) : undefined;
+  }
+
+  readPlaceText(): void {
+    const parsed = parsePlace(this.placeInput, { library: this.fullLibrary, year: this.selectedYear });
+    if (!parsed) { this.hint = 'No place found in this text.'; return; }
+    this.hint = '';
+    this.setPlace(parsed.place, 'hand', false);
+    this.view = { ...this.view, lat: parsed.place.lat, lon: parsed.place.lon };
+    this.recompute();
+  }
+
+  get placeReading(): string {
+    const p = parsePlace(this.placeInput, { library: this.fullLibrary, year: this.selectedYear });
+    return p ? describePlace(p.place) : this.placeInput.trim() ? 'no place found' : '';
+  }
+
+  setPlaceField(field: 'coreKm' | 'outerKm' | 'certainty' | 'label', value: string | number): void {
+    const p = this.selected?.place;
+    if (!p) return;
+    if (p.polygon && field !== 'certainty' && field !== 'label') return;
+    const next = { ...p };
+    if (field === 'coreKm') next.coreKm = Math.min(+value, p.outerKm);
+    else if (field === 'outerKm') { next.outerKm = Math.max(+value, 1); next.coreKm = Math.min(next.coreKm, next.outerKm); }
+    else if (field === 'certainty') next.certainty = value as PlaceCertainty;
+    else next.label = String(value);
+    if (!p.polygon) next.kind = next.outerKm > 25 || next.coreKm > 0.5 ? 'region' : 'point';
+    this.setPlace(next, 'hand', false);
+  }
+
+  clearPlace(): void {
+    this.setPlace(null, 'hand', false);
+  }
+
+  get coordinatesText(): string {
+    const p = this.selected?.place;
+    return p ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : '';
+  }
+
+  setCoordinates(text: string): void {
+    const c = parseCoordinates(text);
+    const p = this.selected?.place;
+    if (!c) { this.hint = 'Coordinates not understood. Try 47.4235, 9.3748.'; return; }
+    this.hint = '';
+    this.setPlace(p ? { ...p, ...c } : { ...c, coreKm: 0, outerKm: 5, kind: 'point', certainty: 'high', label: this.nameNear(c.lat, c.lon) }, 'hand', false);
+  }
+
+  // ---------------------------------------------------------------- date editor
+
+  get dateReading(): string {
+    const d = parseDate(this.dateInput);
+    return d ? describeDate(d) : this.dateInput.trim() ? 'no date found' : '';
+  }
+
+  readDateText(): void {
+    const d = parseDate(this.dateInput);
+    if (!d) { this.hint = 'No date found in this text.'; return; }
+    this.hint = '';
+    this.setDate(d, 'hand');
+  }
+
+  private setDate(d: FuzzyDate | null, by: 'parser' | 'hand'): void {
+    if (!this.selectedId) return;
+    this.edit(this.selectedId, { date: d, dateBy: by });
+  }
+
+  applyCenturyPreset(circa: boolean): void {
+    const p = partYears(this.edCentury, this.edPart as never);
+    const blur = this.edPart === 'whole' ? 0 : 5;
+    const d = manualDate({ coreFrom: p.coreFrom, coreTo: p.coreTo, blurBefore: circa ? 10 : blur, blurAfter: circa ? 10 : blur, precision: p.precision, certainty: 'medium', circa, text: this.selected?.dateText });
+    this.setDate(d, 'hand');
+  }
+
+  setDateField(field: 'coreFrom' | 'coreTo' | 'blurBefore' | 'blurAfter' | 'certainty', value: string | number): void {
+    const d = this.selected?.date;
+    if (!d) return;
+    const blurBefore = d.earliest === null ? 0 : d.coreFrom - d.earliest;
+    const blurAfter = d.latest === null ? 0 : d.latest - d.coreTo;
+    const next = {
+      coreFrom: d.coreFrom, coreTo: d.coreTo, blurBefore, blurAfter,
+      openBefore: d.earliest === null, openAfter: d.latest === null,
+      circa: d.circa, precision: d.precision, certainty: d.certainty, text: d.text,
+    };
+    if (field === 'certainty') next.certainty = value as DateCertainty;
+    else next[field] = Math.max(0, +value);
+    if (next.coreTo < next.coreFrom) { if (field === 'coreFrom') next.coreTo = next.coreFrom; else next.coreFrom = next.coreTo; }
+    next.precision = 'span';
+    this.setDate(manualDate(next), 'hand');
+  }
+
+  setDateOpen(side: 'before' | 'after', open: boolean): void {
+    const d = this.selected?.date;
+    if (!d) return;
+    this.setDate({ ...d, earliest: side === 'before' ? (open ? null : d.coreFrom - 5) : d.earliest, latest: side === 'after' ? (open ? null : d.coreTo + 5) : d.latest, precision: 'span', rule: 'manual' }, 'hand');
+  }
+
+  clearDate(): void {
+    this.setDate(null, 'hand');
+  }
+
+  get selBlurBefore(): number {
+    const d = this.selected?.date;
+    return d && d.earliest !== null ? d.coreFrom - d.earliest : 0;
+  }
+
+  get selBlurAfter(): number {
+    const d = this.selected?.date;
+    return d && d.latest !== null ? d.latest - d.coreTo : 0;
+  }
+
+  get edtf(): string {
+    const d = this.selected?.date;
+    return d ? toEdtf(d) : '';
+  }
+
+  get tei(): string {
+    const d = this.selected?.date;
+    return d ? toTei(d) : '';
+  }
+
+  // ---------------------------------------------------------------- time axis
+
+  private x(year: number): number {
+    return TL_PAD + ((year - this.range.from) / (this.range.to - this.range.from)) * (this.tlWidth - 2 * TL_PAD);
+  }
+
+  private year(x: number): number {
+    return Math.round(this.range.from + ((x - TL_PAD) / (this.tlWidth - 2 * TL_PAD)) * (this.range.to - this.range.from));
+  }
+
+  private buildTimeline(): void {
+    const dated = this.rows.filter((r) => r.date);
+    const base = yearRange(dated.map((r) => r.date!));
+    // the axis keeps the brush window and the filter inside the picture
+    this.range = {
+      from: Math.min(base.from, this.filter.window?.from ?? base.from),
+      to: Math.max(base.to, this.filter.window?.to ?? base.to),
+    };
+    const span = this.range.to - this.range.from;
+    const bin = span > 600 ? 25 : 10;
+    const hist = histogram(dated.map((r) => r.date!), this.range.from, this.range.to, bin);
+    const maxH = Math.max(1, ...hist);
+    const binW = (this.x(this.range.from + bin) - this.x(this.range.from));
+    this.bars = hist.map((v, i) => {
+      const h = (v / maxH) * (HIST_H - 8);
+      return { x: this.x(this.range.from + i * bin), w: Math.max(binW - 1, 1), h, y: AXIS_H + HIST_H - h };
+    });
+    const step = span > 500 ? 100 : 50;
+    this.ticks = [];
+    for (let y = Math.ceil(this.range.from / step) * step; y <= this.range.to; y += step) {
+      this.ticks.push({ x: this.x(y), label: String(y), major: y % 100 === 0 });
+    }
+    const ordered = [...dated].sort((a, b) => a.date!.coreFrom - b.date!.coreFrom);
+    this.timeRows = ordered.map((r, i) => {
+      const d = r.date!;
+      const e = d.earliest ?? d.coreFrom - 40;
+      const l = d.latest ?? d.coreTo + 40;
+      return {
+        id: r.id, sigle: r.sigle, y: AXIS_H + HIST_H + 6 + i * ROW_H,
+        coreX: this.x(d.coreFrom), coreW: Math.max(this.x(d.coreTo) - this.x(d.coreFrom), 2),
+        outerX: this.x(e), outerW: Math.max(this.x(l) - this.x(e), 2),
+        openLeft: d.earliest === null, openRight: d.latest === null,
+        state: this.matches.get(r.id) ?? 'core', selected: r.id === this.selectedId, certainty: d.certainty,
+      };
+    });
+    this.tlHeight = AXIS_H + HIST_H + 10 + ordered.length * ROW_H;
+    const w = this.filter.window;
+    this.windowRect = w ? { x: this.x(w.from), w: Math.max(this.x(w.to) - this.x(w.from), 2) } : null;
+  }
+
+  get selectedTimeRow(): TimeRow | undefined {
+    return this.timeRows.find((r) => r.selected);
+  }
+
+  private tlPointerYear(ev: PointerEvent): number {
+    const rect = (ev.currentTarget as Element).closest('.lab-time-svg')!.getBoundingClientRect();
+    return this.year(ev.clientX - rect.left);
+  }
+
+  onTimeDown(ev: PointerEvent): void {
+    if (ev.button !== 0) return;
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    const y = this.tlPointerYear(ev);
+    this.tlDrag = { kind: 'brush', startYear: y };
+    this.filter = { ...this.filter, window: { from: y, to: y } };
+    this.recompute();
+    ev.preventDefault();
+  }
+
+  startTimeHandle(ev: PointerEvent, kind: TimeDrag): void {
+    ev.stopPropagation();
+    ev.preventDefault();
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    this.tlDrag = { kind, startYear: 0 };
+  }
+
+  onTimeMove(ev: PointerEvent): void {
+    const d = this.tlDrag;
+    if (!d) return;
+    const y = this.tlPointerYear(ev);
+    if (d.kind === 'brush') {
+      this.filter = { ...this.filter, window: { from: Math.min(d.startYear, y), to: Math.max(d.startYear, y) } };
+      this.recompute();
+      return;
+    }
+    const sel = this.selected?.date;
+    if (!sel) return;
+    let { coreFrom, coreTo } = sel;
+    let earliest = sel.earliest ?? coreFrom;
+    let latest = sel.latest ?? coreTo;
+    if (d.kind === 'coreFrom') coreFrom = Math.min(y, coreTo);
+    else if (d.kind === 'coreTo') coreTo = Math.max(y, coreFrom);
+    else if (d.kind === 'earliest') earliest = Math.min(y, coreFrom);
+    else latest = Math.max(y, coreTo);
+    if (d.kind === 'coreFrom') earliest = Math.min(earliest, coreFrom);
+    if (d.kind === 'coreTo') latest = Math.max(latest, coreTo);
+    this.setDate({ ...sel, coreFrom, coreTo, earliest: sel.earliest === null && d.kind !== 'earliest' ? null : earliest, latest: sel.latest === null && d.kind !== 'latest' ? null : latest, precision: 'span', rule: 'manual' }, 'hand');
+  }
+
+  onTimeUp(): void {
+    const d = this.tlDrag;
+    this.tlDrag = null;
+    const w = this.filter.window;
+    if (d?.kind === 'brush' && w && w.to - w.from < 2) {
+      this.filter = { ...this.filter, window: null };   // a click without a drag clears the window
+      this.recompute();
+    }
+  }
+
+  clearWindow(): void {
+    this.filter = { ...this.filter, window: null };
+    this.recompute();
+  }
+
+  setReach(reach: 'core' | 'outer'): void {
+    this.filter = { ...this.filter, reach };
+    this.recompute();
+  }
+
+  clearFilters(): void {
+    this.filter = { ...NO_FILTER, reach: this.filter.reach };
+    this.recompute();
+  }
+
+  get filterActive(): boolean {
+    return filterActive(this.filter);
+  }
+
+  get filterText(): string {
+    const parts: string[] = [];
+    if (this.filter.circle) parts.push(`within ${Math.round(this.filter.circle.radiusKm)} km of ${this.filter.circle.lat.toFixed(2)}, ${this.filter.circle.lon.toFixed(2)}`);
+    if (this.filter.window) parts.push(`dated ${this.filter.window.from}–${this.filter.window.to}`);
+    return parts.join(' and ');
+  }
+
+  trackId(_: number, x: { id: string }): string {
+    return x.id;
+  }
+}

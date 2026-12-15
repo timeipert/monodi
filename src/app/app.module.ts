@@ -51,6 +51,7 @@ import { WorkspaceMergeComponent } from './workspace-merge/workspace-merge.compo
 import { ChartBarsComponent } from './search/charts/chart-bars.component';
 import { ChartScatterComponent } from './search/charts/chart-scatter.component';
 import { MetadataGridComponent } from './metadata-grid/metadata-grid.component';
+import { PlaceDateLabComponent } from './place-date/place-date-lab.component';
 import { CmImportDialogComponent } from './release/cm-import-dialog.component';
 import { RelationsDialogComponent } from './relations/relations-dialog.component';
 import { FillColumnDialogComponent } from './metadata-grid/fill-column-dialog.component';
@@ -97,6 +98,7 @@ import { SigleDialogComponent } from './source/sigle-dialog.component';
     bootstrap: [AppComponent], imports: [BrowserModule,
         CommonModule,
         RangeSliderComponent,
+        PlaceDateLabComponent,
         StatusLineComponent,
         FormsModule,
         NotationsdokumentationModule,

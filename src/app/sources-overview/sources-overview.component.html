@@ -15,10 +15,11 @@
 
   <div class="sources-bar">
     <nav class="page-tabs sources-view" aria-label="View">
-      <button type="button" [class.active]="!sheet" (click)="showSheet(false)">List</button>
-      <button type="button" [class.active]="sheet" (click)="showSheet(true)" title="Edit the metadata of many sources or documents like a spreadsheet">Sheet</button>
+      <button type="button" [class.active]="!sheet && !lab" (click)="showView('')">List</button>
+      <button type="button" [class.active]="sheet" (click)="showView('sheet')" title="Edit the metadata of many sources or documents like a spreadsheet">Sheet</button>
+      <button type="button" [class.active]="lab" (click)="showView('lab')" data-testid="view-lab" title="Experimental: sources on a map and a time axis, with filters, and places and dates set on them">Map &amp; time <span class="badge text-bg-warning ms-1">experimental</span></button>
     </nav>
-    @if (!sheet) {
+    @if (!sheet && !lab) {
       <input class="sources-search" type="search" placeholder="Find a source" aria-label="Find a source"
         [(ngModel)]="query" (keydown.enter)="openFirst()" autofocus />
       <details class="sources-cols">
@@ -35,7 +36,9 @@
     <button class="btn btn-primary" [routerLink]="['/source']">New source</button>
   </div>
 
-  @if (sheet) {
+  @if (lab) {
+    <app-place-date-lab (changed)="updateList()"></app-place-date-lab>
+  } @else if (sheet) {
     <app-metadata-grid [embedded]="true" (changed)="updateList()"></app-metadata-grid>
   } @else {
   <table class="sources-list">

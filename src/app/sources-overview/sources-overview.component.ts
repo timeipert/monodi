@@ -46,6 +46,7 @@ import { GuidoConflictMode, GuidoPlan, applyGuidoImport, mergeNoteFlags, planGui
 import { NoteFlagDef } from '@monodi/core/document';
 import { safeStorage } from '../safe-storage';
 import { HasChanges } from '../ConfirmDeactivateGuard';
+import { PlaceDateLabComponent } from '../place-date/place-date-lab.component';
 import { MetadataGridComponent } from '../metadata-grid/metadata-grid.component';
 
 /** A column of the list of sources: its key, heading, and how to read its text from a source. */
@@ -105,15 +106,24 @@ interface GuidoImportState {
 export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
   /** The list (find a source, open it) or the sheet (edit the metadata of many sources or documents like a spreadsheet). */
   sheet = false;
+  /** The experimental map and time view (`?view=lab`). */
+  lab = false;
   @ViewChild(MetadataGridComponent) private grid?: MetadataGridComponent;
+  @ViewChild(PlaceDateLabComponent) private labView?: PlaceDateLabComponent;
 
-  /** Leaving the page with unsaved edits in the sheet asks first (router guard). */
-  hasChanges(): boolean { return this.grid?.hasChanges() ?? false; }
+  /** Leaving the page with unsaved edits in the sheet or in the map and time view asks first (router guard). */
+  hasChanges(): boolean { return (this.grid?.hasChanges() ?? false) || (this.labView?.hasPending ?? false); }
 
   /** Switches between list and sheet; the address keeps it (`?view=sheet`) so a reload or a link opens the same view. */
   showSheet(on: boolean): void {
-    if (on === this.sheet) return;
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: on ? 'sheet' : null }, queryParamsHandling: 'merge' });
+    this.showView(on ? 'sheet' : '');
+  }
+
+  /** Switches the view: the list (`''`), the sheet or the experimental map and time view; the address keeps it. */
+  showView(view: '' | 'sheet' | 'lab'): void {
+    const current = this.sheet ? 'sheet' : this.lab ? 'lab' : '';
+    if (view === current) return;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: view || null }, queryParamsHandling: 'merge' });
   }
 
   private readonly pdfDialog = inject(PdfDialogLauncher);
@@ -278,8 +288,10 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     // strip the param so a back-button trip doesn't re-fire it.
     this.subs.push(this.route.queryParamMap.subscribe(params => {
       const sheet = params.get('view') === 'sheet';
-      if (this.sheet && !sheet) this.updateList();   // back to the list: show what the sheet saved
+      const lab = params.get('view') === 'lab';
+      if ((this.sheet && !sheet) || (this.lab && !lab)) this.updateList();   // back to the list: show what the sheet saved
       this.sheet = sheet;
+      this.lab = lab;
       this.cdRef.markForCheck();
       const ws = params.get('ws');
       if (!ws) return;

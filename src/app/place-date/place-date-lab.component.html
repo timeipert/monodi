@@ -1,0 +1,398 @@
+<div class="lab" data-testid="lab">
+  <div class="lab-bar">
+    <span class="badge text-bg-warning" title="Experimental: works on a copy in the browser until saved; the stored fields are described in documentation/PLACE-DATE-LAB.md">Experimental</span>
+    <span class="lab-counts text-muted" data-testid="lab-counts">
+      {{ readCounts.places }} of {{ readCounts.total }} places and {{ readCounts.dates }} of {{ readCounts.total }} dates understood
+    </span>
+    <span class="flex-grow-1"></span>
+    @if (acceptable.length) {
+      <button type="button" class="btn btn-sm btn-outline-primary" (click)="acceptAll()" data-testid="lab-accept-all"
+        title="Take the reading of the text as the structured value of every source that has none yet. Nothing is written until you save.">
+        Accept {{ acceptable.length }} {{ acceptable.length === 1 ? 'reading' : 'readings' }}
+      </button>
+    }
+    @if (hasPending) {
+      <button type="button" class="btn btn-sm btn-primary" [disabled]="saveBusy || demo" (click)="save()" data-testid="lab-save"
+        [title]="demo ? 'Demo data are never saved' : 'Write the structured place and date to custom fields of the sources'">
+        Save {{ pending.size }} {{ pending.size === 1 ? 'source' : 'sources' }}
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="discard()" data-testid="lab-discard">Discard</button>
+    }
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="showLibrary = !showLibrary" data-testid="lab-library-toggle" [class.active]="showLibrary"
+      title="Named areas with a sharp outline, drawn or imported once and used by name">
+      Regions ({{ library.length }}{{ fullLibrary.length > library.length ? ' + atlas' : '' }})
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="useDemo(!demo)" data-testid="lab-demo"
+      title="Replace the sources by invented ones with many kinds of place and date texts; nothing of yours is changed">
+      {{ demo ? 'Back to my sources' : 'Try with demo data' }}
+    </button>
+  </div>
+
+  @if (loading) {
+    <div class="text-center text-muted py-5"><div class="spinner-border spinner-border-sm me-2"></div>Loading …</div>
+  } @else if (loadError) {
+    <div class="alert alert-danger mt-3">{{ loadError }}</div>
+  }
+
+  @if (showLibrary) {
+    <div class="lab-library" data-testid="lab-library">
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <strong>Region library</strong>
+        <span class="text-muted small">Areas with a sharp outline. A source whose place text names one of them is read as this area, not as a circle and not along today's borders. Several outlines of one name can hold in different years.</span>
+        <span class="flex-grow-1"></span>
+        <label class="btn btn-sm btn-outline-secondary mb-0">Import GeoJSON <input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden (change)="importLibrary($event)" data-testid="lib-import" /></label>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="!library.length" (click)="exportLibrary()">Export GeoJSON</button>
+      </div>
+      <div class="lib-packs" data-testid="lib-packs">
+        @for (pk of packs; track pk.id) {
+          <label class="lib-pack" [attr.data-pack]="pk.id">
+            <input type="checkbox" [checked]="packState[pk.id]?.on" [disabled]="packState[pk.id]?.loading" (change)="togglePack(pk)" />
+            <span><strong>{{ pk.title }}</strong>
+              @if (packState[pk.id]?.loading) { <em> loading …</em> }
+              @else if (packState[pk.id]?.error) { <em class="text-danger"> could not be loaded</em> }
+              @else if (packState[pk.id]?.on) { <em> {{ packState[pk.id].count }} outlines on</em> }
+              <br /><span class="text-muted">{{ pk.description }}</span></span>
+          </label>
+        }
+        <div class="text-muted small">Source of the outlines: Dorin, Romani, Womack, Schlansky, <em>Digital Atlas of Dioceses and Ecclesiastical Provinces in Late Medieval Europe (1200–1500)</em>, Stanford Digital Repository 2021, <a href="https://doi.org/10.25740/rh195hm5975" target="_blank" rel="noopener">doi:10.25740/rh195hm5975</a>, licence CC BY 3.0; simplified. The authors call the maps "illustrative rather than definitive". Ecclesiastical boundaries, not secular ones.</div>
+      </div>
+      <input class="form-control form-control-sm lib-search" type="search" placeholder="Search the library and the packs (Liège, Utrecht, Capodistria …)" [(ngModel)]="libSearch" (ngModelChange)="searchLibrary()" data-testid="lib-search" />
+      @if (libraryMatches.defs.length) {
+        <table class="lab-table lib-table">
+          <thead><tr><th>Name</th><th>Years</th><th>Corners</th><th></th></tr></thead>
+          <tbody>
+            @for (d of libraryMatches.defs; track d.id) {
+              <tr [attr.data-region]="d.id">
+                <td class="sig" [title]="d.note ?? ''">{{ d.name }}@if (d.pack) { <span class="badge text-bg-light ms-1">atlas</span> }<span class="text-muted small d-block">{{ d.aliases.slice(0, 3).join(', ') }}</span></td>
+                <td>{{ d.from ?? '…' }}–{{ d.to ?? '…' }}</td>
+                <td>{{ d.polygon.length }}</td>
+                <td class="act">
+                  <button type="button" class="btn btn-sm btn-outline-primary py-0" [disabled]="!selectedId" (click)="useRegion(d)" title="Set this outline as the place of the selected source">Use for selected</button>
+                  @if (!d.pack) { <button type="button" class="btn btn-sm btn-link text-danger py-0" (click)="deleteRegion(d.id)">Delete</button> }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (libraryMatches.total > libraryMatches.defs.length) {
+          <div class="text-muted small">{{ libraryMatches.defs.length }} of {{ libraryMatches.total }} shown; narrow the search.</div>
+        }
+      } @else if (libSearch) {
+        <div class="text-muted small mt-1">Nothing found for "{{ libSearch }}".</div>
+      } @else {
+        <div class="text-muted small mt-1">No own areas yet. Switch on an atlas above, or select a source, draw an area with "Place: area" and save it here under its name. Own areas are kept in this browser; export them to share.</div>
+      }
+    </div>
+  }
+
+  <div class="lab-filterbar" [class.active]="filterActive" data-testid="lab-filterbar">
+    @if (filterActive) {
+      <i class="bi bi-funnel-fill"></i>
+      <span><strong data-testid="lab-match-count">{{ matchCount }}</strong> of {{ rows.length }} sources {{ filterText }}</span>
+      <span class="btn-group btn-group-sm" role="group" aria-label="What counts as a match">
+        <button type="button" class="btn" [class.btn-secondary]="filter.reach === 'core'" [class.btn-outline-secondary]="filter.reach !== 'core'" (click)="setReach('core')" title="Only where the likely place or span touches the filter">Likely only</button>
+        <button type="button" class="btn" [class.btn-secondary]="filter.reach === 'outer'" [class.btn-outline-secondary]="filter.reach !== 'outer'" (click)="setReach('outer')" title="Also where only the blur around the likely place or span touches it">Include blur</button>
+      </span>
+      <button type="button" class="btn btn-sm btn-link" (click)="clearFilters()" data-testid="lab-clear-filters">Clear</button>
+    } @else {
+      <i class="bi bi-funnel"></i>
+      <span class="text-muted">Filter: drag on the map with the circle tool, and drag across the time axis. Both together narrow the list.</span>
+    }
+  </div>
+
+  <div class="lab-grid">
+    <!-- ------------------------------------------------------------ map -->
+    <section class="lab-panel lab-map-panel">
+      <div class="lab-tools" role="toolbar" aria-label="Map tools">
+        <button type="button" [class.on]="tool === 'pan'" (click)="setTool('pan')" data-testid="tool-pan" title="Move and zoom the map (wheel). Click a mark to select its source."><i class="bi bi-hand-index"></i> Move</button>
+        <button type="button" [class.on]="tool === 'filter'" (click)="setTool('filter')" data-testid="tool-filter" title="Drag from a centre outward: only sources in this circle are listed"><i class="bi bi-bullseye"></i> Filter circle</button>
+        <span class="sep"></span>
+        <button type="button" [class.on]="tool === 'point'" [disabled]="!selected" (click)="setTool('point')" data-testid="tool-point" title="Click on the map to set the exact place of the selected source"><i class="bi bi-geo-alt-fill"></i> Place: point</button>
+        <button type="button" [class.on]="tool === 'area'" [disabled]="!selected" (click)="setTool('area')" data-testid="tool-area" title="Click the corners of a known territory (Aquitaine, a diocese): an area with a sharp edge. Can be saved by name and reused."><i class="bi bi-pentagon"></i> Place: area</button>
+        <button type="button" [class.on]="tool === 'region'" [disabled]="!selected" (click)="setTool('region')" data-testid="tool-region" title="Drag from the centre outward to draw a vague region with a soft edge: use it only when the extent is not known"><i class="bi bi-circle"></i> Place: vague</button>
+        @if (tool === 'region') {
+          <label class="blur-ctl" title="How wide the soft edge around a new region is, as a share of its radius">
+            Blur <input type="range" min="0" max="2" step="0.1" [(ngModel)]="drawBlur" data-testid="draw-blur" />
+          </label>
+        }
+        <span class="flex-grow-1"></span>
+        <button type="button" (click)="zoom(1.5)" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" (click)="zoom(1 / 1.5)" title="Zoom out" aria-label="Zoom out">−</button>
+        <button type="button" (click)="fitMap()" title="Show all places"><i class="bi bi-arrows-fullscreen"></i></button>
+      </div>
+      <div class="lab-map" #mapBox [class.drawing]="tool !== 'pan'" data-testid="lab-map">
+        <canvas #landCanvas class="lab-land" [style.width.px]="view.width" [style.height.px]="view.height"></canvas>
+        <svg class="lab-overlay" [attr.width]="view.width" [attr.height]="view.height"
+          (pointerdown)="onMapDown($event)" (pointermove)="onMapMove($event)" (pointerup)="onMapUp()" (pointercancel)="onMapUp()" (wheel)="onWheel($event)">
+          <defs>
+            @for (m of marks; track m.id) {
+              <radialGradient [attr.id]="'g-' + m.id" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="var(--lab-place)" [attr.stop-opacity]="m.kind === 'point' ? 0.55 : 0.5" />
+                <stop [attr.offset]="m.coreFrac" stop-color="var(--lab-place)" [attr.stop-opacity]="m.kind === 'point' ? 0.55 : 0.5" />
+                <stop offset="1" stop-color="var(--lab-place)" stop-opacity="0" />
+              </radialGradient>
+            }
+          </defs>
+          @if (filterCircle) {
+            <circle class="lab-filter-circle" [attr.cx]="filterCircle.x" [attr.cy]="filterCircle.y" [attr.r]="filterCircle.r" />
+          }
+          @for (m of marks; track m.id) {
+            <g class="mark" [class.dim]="m.state === 'none'" [class.blur-only]="m.state === 'outer'" [class.sel]="m.selected" [class.low]="m.certainty === 'low'"
+              (click)="clickMark($event, m.id)" [attr.data-sigle]="m.sigle">
+              <title>{{ m.title }}</title>
+              @if (m.path) {
+                <path class="area" [attr.d]="m.path" />
+              }
+              @if (m.kind === 'region' || (m.kind === 'point' && m.rOuter > 6)) {
+                <circle class="halo" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" [attr.fill]="'url(#g-' + m.id + ')'" />
+                <circle class="ring" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" />
+              }
+              <circle class="dot" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.kind === 'point' ? 4 : 2.5" />
+            </g>
+          }
+          @if (draft.length) {
+            <g class="draft">
+              <path class="draft-line" [attr.d]="draftPath" />
+              @for (q of draftPoints; track $index) {
+                <circle class="draft-dot" [class.first]="$first" [attr.cx]="q.x" [attr.cy]="q.y" [attr.r]="$first ? 6 : 4" />
+              }
+            </g>
+          }
+          @if (selectedMark; as s) {
+            @if (s.kind === 'area') {
+              <g class="handles" data-testid="area-handles">
+                @for (h of midHandles; track h.i) {
+                  <circle class="handle mid" [attr.cx]="h.x" [attr.cy]="h.y" r="4" (pointerdown)="startMid($event, h.i)"><title>Drag to add a corner</title></circle>
+                }
+                @for (h of vertexHandles; track h.i) {
+                  <circle class="handle vertex" [attr.cx]="h.x" [attr.cy]="h.y" r="6" (pointerdown)="startVertex($event, h.i)" (contextmenu)="removeVertex($event, h.i)" data-testid="vertex-handle"><title>Drag to move; right click removes</title></circle>
+                }
+                <circle class="handle" [attr.cx]="s.x" [attr.cy]="s.y" r="7" (pointerdown)="startHandle($event, 'centre')" data-testid="handle-centre"><title>Move the whole outline</title></circle>
+              </g>
+            } @else {
+            <g class="handles">
+              <circle class="handle" [attr.cx]="s.x" [attr.cy]="s.y" r="7" (pointerdown)="startHandle($event, 'centre')" data-testid="handle-centre"><title>Move the place</title></circle>
+              <circle class="handle core" [attr.cx]="s.x + (s.rCore > 10 ? s.rCore : 0)" [attr.cy]="s.y - (s.rCore > 10 ? 0 : 16)" r="6" (pointerdown)="startHandle($event, 'core')" data-testid="handle-core"><title>Radius of the likely area</title></circle>
+              <circle class="handle outer" [attr.cx]="s.x + Math.max(s.rOuter, s.rCore + 14)" [attr.cy]="s.y" r="6" (pointerdown)="startHandle($event, 'outer')" data-testid="handle-outer"><title>Radius of the soft edge: the place is impossible beyond</title></circle>
+            </g>
+            }
+          }
+        </svg>
+        @if (hint) { <div class="lab-hint" data-testid="lab-hint">{{ hint }}</div> }
+        <div class="lab-attrib">Outlines: Natural Earth, public domain. No map server is contacted.</div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------------------ table and editor -->
+    <section class="lab-panel lab-side">
+      @if (selected; as r) {
+        <div class="lab-editor" data-testid="lab-editor">
+          <div class="d-flex align-items-center gap-2">
+            <strong>{{ r.sigle || '(no siglum)' }}</strong>
+            @if (isPending(r.id)) { <span class="badge text-bg-primary">edited</span> }
+            <span class="flex-grow-1"></span>
+            <button type="button" class="btn btn-sm btn-link" (click)="select(r.id)" title="Close the editor">Close</button>
+          </div>
+
+          <h6>Place</h6>
+          <div class="row-line">
+            <input class="form-control form-control-sm" [(ngModel)]="placeInput" placeholder="Place text, for example Nordfrankreich, Metz oder Trier" data-testid="place-input" (keydown.enter)="readPlaceText()" />
+            <button type="button" class="btn btn-sm btn-outline-primary" (click)="readPlaceText()" data-testid="place-read">Read</button>
+          </div>
+          <div class="reading text-muted" data-testid="place-reading">{{ placeReading }}</div>
+          @if (r.place; as p) {
+            @if (p.polygon) {
+              <div class="area-note" data-testid="area-note">
+                <i class="bi bi-pentagon"></i> Area with a sharp edge, {{ p.polygon.length }} corners. Drag corners to reshape; drag the middle of an edge to add one; right click a corner removes it.
+                @if (p.regionId) { <span class="badge text-bg-light">library: {{ p.regionId }}</span> }
+              </div>
+            } @else if (p.rough) {
+              <div class="rough-note" data-testid="rough-note">
+                <i class="bi bi-exclamation-triangle"></i> Rough circle from the built-in list: it does not follow the real extent of {{ p.label }}.
+                <button type="button" class="btn btn-sm btn-outline-primary" (click)="makeAreaFromCircle()" data-testid="make-area">Draw the real extent</button>
+              </div>
+            }
+            <div class="row-line">
+              <label>Coordinates</label>
+              <input class="form-control form-control-sm" [ngModel]="coordinatesText" (change)="setCoordinates($any($event.target).value)" data-testid="place-coords" />
+            </div>
+            <div class="row-line">
+              <label>Name</label>
+              <input class="form-control form-control-sm" [ngModel]="p.label" (change)="setPlaceField('label', $any($event.target).value)" data-testid="place-label" />
+            </div>
+            @if (!p.polygon) {
+            <div class="row-line">
+              <label>Likely area</label>
+              <input type="range" min="0" max="1200" step="1" [ngModel]="p.coreKm" (ngModelChange)="setPlaceField('coreKm', $event)" data-testid="place-core" />
+              <span class="num">{{ p.coreKm | number: '1.0-0' }} km</span>
+            </div>
+            <div class="row-line">
+              <label>Soft edge to</label>
+              <input type="range" min="1" max="1500" step="1" [ngModel]="p.outerKm" (ngModelChange)="setPlaceField('outerKm', $event)" data-testid="place-outer" />
+              <span class="num">{{ p.outerKm | number: '1.0-0' }} km</span>
+            </div>
+            @if (p.kind !== 'point') {
+              <div class="text-muted small ms-1">The soft edge says "not known exactly where". If the extent is known, draw it as an area instead.
+                <button type="button" class="btn btn-sm btn-link p-0" (click)="makeAreaFromCircle()">Make it an area</button></div>
+            }
+            }
+            <div class="row-line">
+              <label>Certainty</label>
+              <select class="form-select form-select-sm" [ngModel]="p.certainty" (ngModelChange)="setPlaceField('certainty', $event)">
+                <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-link text-danger" (click)="clearPlace()">Remove place</button>
+            </div>
+            @if (p.polygon) {
+              <div class="lib-form" data-testid="lib-form">
+                <div class="row-line"><label>Save as</label>
+                  <input class="form-control form-control-sm" placeholder="Name, for example Aquitanien" [(ngModel)]="libName" data-testid="lib-name" />
+                </div>
+                <div class="row-line"><label>Other names</label>
+                  <input class="form-control form-control-sm" placeholder="Aquitaine, Aquitania" [(ngModel)]="libAliases" />
+                </div>
+                <div class="row-line"><label>Holds in years</label>
+                  <input type="number" class="form-control form-control-sm yr" placeholder="from" [(ngModel)]="libFrom" />
+                  <span>–</span>
+                  <input type="number" class="form-control form-control-sm yr" placeholder="to" [(ngModel)]="libTo" />
+                  <button type="button" class="btn btn-sm btn-outline-primary" (click)="saveToLibrary()" data-testid="lib-save">Save to library</button>
+                </div>
+              </div>
+            }
+            <div class="std"><span>Geo URI</span> <code>geo:{{ p.lat | number: '1.3-4' }},{{ p.lon | number: '1.3-4' }};u={{ p.outerKm * 1000 | number: '1.0-0' }}</code> ({{ p.kind }})</div>
+          } @else {
+            <div class="text-muted small">No place yet. Read the text above, or choose "Place: point" or "Place: region" and draw on the map.</div>
+          }
+
+          <h6>Date</h6>
+          <div class="row-line">
+            <input class="form-control form-control-sm" [(ngModel)]="dateInput" placeholder="Date text, for example Ende 12. Jh., s. XIII ex., 1250-75" data-testid="date-input" (keydown.enter)="readDateText()" />
+            <button type="button" class="btn btn-sm btn-outline-primary" (click)="readDateText()" data-testid="date-read">Read</button>
+          </div>
+          <div class="reading text-muted" data-testid="date-reading">{{ dateReading }}</div>
+          <div class="row-line">
+            <label>Century</label>
+            <select class="form-select form-select-sm" [(ngModel)]="edCentury" data-testid="ed-century">
+              @for (c of centuries; track c) { <option [ngValue]="c">{{ c }}th</option> }
+            </select>
+            <select class="form-select form-select-sm" [(ngModel)]="edPart" data-testid="ed-part">
+              @for (p of parts; track p.part) { <option [value]="p.part">{{ p.label }}</option> }
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-primary" (click)="applyCenturyPreset(false)" data-testid="ed-set">Set</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="applyCenturyPreset(true)" title="Same, with ±10 years of blur (circa)">circa</button>
+          </div>
+          @if (r.date; as d) {
+            <div class="row-line">
+              <label>Likely years</label>
+              <input type="number" class="form-control form-control-sm yr" [ngModel]="d.coreFrom" (change)="setDateField('coreFrom', $any($event.target).value)" data-testid="date-core-from" />
+              <span>–</span>
+              <input type="number" class="form-control form-control-sm yr" [ngModel]="d.coreTo" (change)="setDateField('coreTo', $any($event.target).value)" data-testid="date-core-to" />
+            </div>
+            <div class="row-line">
+              <label>Blur</label>
+              <span>−</span>
+              <input type="number" min="0" class="form-control form-control-sm yr" [ngModel]="selBlurBefore" [disabled]="d.earliest === null" (change)="setDateField('blurBefore', $any($event.target).value)" />
+              <span>+</span>
+              <input type="number" min="0" class="form-control form-control-sm yr" [ngModel]="selBlurAfter" [disabled]="d.latest === null" (change)="setDateField('blurAfter', $any($event.target).value)" />
+              <span>years</span>
+            </div>
+            <div class="row-line">
+              <label>Open end</label>
+              <label class="chk"><input type="checkbox" [ngModel]="d.earliest === null" (ngModelChange)="setDateOpen('before', $event)" /> no earliest year</label>
+              <label class="chk"><input type="checkbox" [ngModel]="d.latest === null" (ngModelChange)="setDateOpen('after', $event)" /> no latest year</label>
+            </div>
+            <div class="row-line">
+              <label>Certainty</label>
+              <select class="form-select form-select-sm" [ngModel]="d.certainty" (ngModelChange)="setDateField('certainty', $event)">
+                <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-link text-danger" (click)="clearDate()">Remove date</button>
+            </div>
+            <div class="std"><span>EDTF</span> <code data-testid="date-edtf">{{ edtf }}</code></div>
+            <div class="std"><span>TEI</span> <code data-testid="date-tei">{{ tei }}</code></div>
+          } @else {
+            <div class="text-muted small">No date yet. Read the text, pick a century, or drag across the time axis.</div>
+          }
+        </div>
+      }
+
+      <div class="lab-table-head">
+        <input type="search" class="form-control form-control-sm" placeholder="Find a source, place or date text" [(ngModel)]="tableQuery" data-testid="lab-search" />
+        <span class="text-muted small">{{ shownRows.length }} shown</span>
+      </div>
+      <div class="lab-table-wrap">
+        <table class="lab-table" data-testid="lab-table">
+          <thead><tr><th>Source</th><th>Place: text → reading</th><th>Date: text → reading</th><th></th></tr></thead>
+          <tbody>
+            @for (r of shownRows; track r.id) {
+              <tr [class.sel]="r.id === selectedId" [class.dim]="matches.get(r.id) === 'outer'" (click)="select(r.id)" [attr.data-sigle]="r.sigle">
+                <td class="sig">{{ r.sigle || '–' }}@if (isPending(r.id)) { <span class="dot-pending" title="Edited, not saved"></span> }</td>
+                <td>
+                  <div class="txt">{{ r.placeText || '–' }}</div>
+                  @if (r.place; as p) { <div class="read" [class.low]="p.certainty === 'low'" [class.stored]="r.placeOrigin === 'stored'">→ {{ describePlace(p) }} <span class="cert">{{ p.certainty }}</span></div> }
+                  @if (r.placeChanged && r.placeParse; as pp) { <div class="read newer" data-testid="newer-place">newer reading: {{ describePlace(pp.place) }}</div> }
+                  @else if (r.placeText) { <div class="read none">no reading</div> }
+                </td>
+                <td>
+                  <div class="txt">{{ r.dateText || '–' }}</div>
+                  @if (r.date; as d) { <div class="read" [class.low]="d.certainty === 'low'" [class.stored]="r.dateOrigin === 'stored'">→ {{ describeDate(d) }} <span class="cert">{{ d.certainty }}</span></div> }
+                  @if (r.dateChanged && r.dateParse; as dp) { <div class="read newer">newer reading: {{ describeDate(dp) }}</div> }
+                  @else if (r.dateText) { <div class="read none">no reading</div> }
+                </td>
+                <td class="act">
+                  @if (acceptable.includes(r)) {
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0" (click)="$event.stopPropagation(); acceptRow(r)"
+                      [title]="r.placeChanged || r.dateChanged ? 'Replace the stored value by the newer reading' : 'Take the reading as the structured value'">{{ r.placeChanged || r.dateChanged ? 'Update' : 'Accept' }}</button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (!shownRows.length && !loading) {
+          <div class="text-muted text-center py-4">{{ filterActive ? 'No source matches the filter.' : 'No sources. Try the demo data.' }}</div>
+        }
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------------------ time axis -->
+    <section class="lab-panel lab-time-panel">
+      <div class="lab-time-title">
+        <strong>Time</strong>
+        <span class="text-muted small">Each source is a thick bar (likely years) inside a thin line (all possible years). Drag across the axis to filter by years@if (selected?.date) {; drag the dots on the highlighted bar to change its date}.</span>
+        @if (filter.window) { <button type="button" class="btn btn-sm btn-link" (click)="clearWindow()" data-testid="clear-window">Clear years</button> }
+      </div>
+      <div class="lab-time" #tlBox>
+        <svg class="lab-time-svg" [attr.width]="tlWidth" [attr.height]="tlHeight" data-testid="lab-time">
+          <rect class="tl-hit" x="0" y="0" [attr.width]="tlWidth" [attr.height]="tlHeight"
+            (pointerdown)="onTimeDown($event)" (pointermove)="onTimeMove($event)" (pointerup)="onTimeUp()" (pointercancel)="onTimeUp()" />
+          @if (windowRect; as w) {
+            <rect class="tl-window" [attr.x]="w.x" y="0" [attr.width]="w.w" [attr.height]="tlHeight" />
+          }
+          @for (t of ticks; track t.x) {
+            <line class="tl-tick" [class.major]="t.major" [attr.x1]="t.x" [attr.x2]="t.x" [attr.y1]="axisH - 4" [attr.y2]="tlHeight" />
+            <text class="tl-label" [class.major]="t.major" [attr.x]="t.x" y="12" text-anchor="middle">{{ t.label }}</text>
+          }
+          @for (b of bars; track $index) {
+            <rect class="tl-bar" [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="b.h" />
+          }
+          @for (r of timeRows; track r.id) {
+            <g class="tl-row" [class.dim]="r.state === 'none'" [class.blur-only]="r.state === 'outer'" [class.sel]="r.selected" [class.low]="r.certainty === 'low'" (click)="select(r.id)" [attr.data-sigle]="r.sigle">
+              <title>{{ r.sigle }}</title>
+              <line class="outer" [attr.x1]="r.outerX" [attr.x2]="r.outerX + r.outerW" [attr.y1]="r.y + 3" [attr.y2]="r.y + 3" [class.open-left]="r.openLeft" [class.open-right]="r.openRight" />
+              <rect class="core" [attr.x]="r.coreX" [attr.y]="r.y" [attr.width]="r.coreW" height="6" rx="1" />
+            </g>
+          }
+          @if (selectedTimeRow; as s) {
+            <g class="tl-handles">
+              <circle class="handle" [attr.cx]="s.outerX" [attr.cy]="s.y + 3" r="4.5" (pointerdown)="startTimeHandle($event, 'earliest')" (pointermove)="onTimeMove($event)" (pointerup)="onTimeUp()" data-testid="th-earliest"><title>Earliest possible year</title></circle>
+              <circle class="handle" [attr.cx]="s.coreX" [attr.cy]="s.y + 3" r="4.5" (pointerdown)="startTimeHandle($event, 'coreFrom')" (pointermove)="onTimeMove($event)" (pointerup)="onTimeUp()" data-testid="th-core-from"><title>Start of the likely years</title></circle>
+              <circle class="handle" [attr.cx]="s.coreX + s.coreW" [attr.cy]="s.y + 3" r="4.5" (pointerdown)="startTimeHandle($event, 'coreTo')" (pointermove)="onTimeMove($event)" (pointerup)="onTimeUp()" data-testid="th-core-to"><title>End of the likely years</title></circle>
+              <circle class="handle" [attr.cx]="s.outerX + s.outerW" [attr.cy]="s.y + 3" r="4.5" (pointerdown)="startTimeHandle($event, 'latest')" (pointermove)="onTimeMove($event)" (pointerup)="onTimeUp()" data-testid="th-latest"><title>Latest possible year</title></circle>
+            </g>
+          }
+        </svg>
+      </div>
+    </section>
+  </div>
+</div>
