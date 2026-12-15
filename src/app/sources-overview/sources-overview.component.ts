@@ -127,7 +127,7 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
   exportMode: 'zip' | 'html' | 'pdf' = 'zip';
   isExporting = false;
   exportStatusMessage = '';
-  /** HTML export: `dataset` = the pages, MEI, CSV and RDF of the Corpus Monodicum dataset layout (src/app/dataset-edition); `classic` = the earlier one-page-per-chant edition. */
+  /** HTML edition (src/app/dataset-edition): what the generator writes besides the pages, and the namespace of the RDF terms. */
   editionMei = true;
   editionSvg = true;
   editionRdf = true;
@@ -1507,7 +1507,7 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     }
   }
 
-  /** The dataset edition: writes the dataset layout of the Corpus Monodicum (pages, MEI, CSV, RDF) in the browser and saves one ZIP. */
+  /** The dataset edition: writes the dataset layout (pages, MEI, CSV, RDF) in the browser and saves one ZIP. */
   async generateDatasetEdition() {
     const abort = new AbortController();
     try {
@@ -1541,7 +1541,7 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     }
   }
 
-  /** HTML edition: one ZIP in the layout of the Corpus Monodicum dataset (see documentation/DATASET-EDITION.md). */
+  /** HTML edition: one ZIP in the dataset layout (see documentation/DATASET-EDITION.md). */
   async generateHtmlEdition() {
     await this.generateDatasetEdition();
   }

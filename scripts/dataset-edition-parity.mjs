@@ -22,11 +22,10 @@ const chantEntries = fx.chants;
 const actual = {};
 for (const [name, html] of Object.entries(P.indexPages(fx.title, fx.intro, fx.sources.map(s => ({ ...s, dateKey: s.date_key })), fx.files))) actual['index:' + name] = html;
 actual.source = P.sourcePage({ title: 'Ex 1', subtitle: 'Exeter, Cathedral Library, MS 3510', metadata: fx.metadata, descriptionHtml: fx.description, chants: chantEntries, files: fx.files_source,
-  datasetTitle: fx.dataset, extraOrder: fx.extra_order, badges: ['Tropar', '11. Jh 2. Hälfte', '3 chants'], notationLink: 'notation/index.html', parts: fx.parts });
+  datasetTitle: fx.dataset, extraOrder: fx.extra_order, badges: ['Tropar', '11. Jh 2. Hälfte', '3 chants'], notationLink: 'notation/index.html' });
 actual.source_plain = P.sourcePage({ title: 'Abb 7', subtitle: '', metadata: [], descriptionHtml: '', chants: chantEntries.slice(0, 1), files: [], datasetTitle: fx.dataset, extraOrder: fx.extra_order });
-actual.part = P.partPage('Ex 1', '1–215v', 'Missale mit Tropen', chantEntries.slice(0, 2), fx.dataset, fx.extra_order, 'https://corpus-monodicum.de/search/?query=x', null, ['../f216-300/index.html', 'f. 216–300 →']);
 actual.chant = P.chantPage({ title: 'Ex 1_001', sourceTitle: 'Ex 1', metadata: fx.metadata, svg: fx.svg, files: [['Ex_1_001.mei', 'MEI', 'the chant in MEI']], previous: null,
-  following: ['../Ex_1_002/index.html', 'Ex 1_002 →'], datasetTitle: fx.dataset, summary: ['Kyrie', 'Pascha', 'f. 12v'], incipit: 'Kyrie fons', volpiano: { text: 'Ky-ri-e', volpiano: '1---ab---' }, online: 'https://corpus-monodicum.de/d/abc' });
+  following: ['../Ex_1_002/index.html', 'Ex 1_002 →'], datasetTitle: fx.dataset, summary: ['Kyrie', 'Pascha', 'f. 12v'], incipit: 'Kyrie fons', volpiano: { text: 'Ky-ri-e', volpiano: '1---ab---' } });
 actual.chant_nosvg = P.chantPage({ title: 'Ex 1_002', sourceTitle: 'Ex 1', metadata: [['identifier', 'x', 'Chant ID']], svg: null, files: [], previous: ['../Ex_1_001/index.html', '← Ex 1_001'], following: null, datasetTitle: fx.dataset });
 actual.volpiano = P.volpianoPage(fx.volpiano_rows, fx.dataset, 'sources/volpiano.csv');
 actual.css = P.css(true) + '\n=====\n' + P.css(false);

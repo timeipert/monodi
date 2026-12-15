@@ -1,5 +1,5 @@
 /**
- * The dataset edition: the sources and chants of a Monodi workspace written as the dataset of the Corpus Monodicum (static pages, MEI, CSV, JSON, RDF)
+ * The dataset edition: the sources and chants of a Monodi workspace written as a dataset folder (static pages, MEI, CSV, JSON, RDF)
  * in one ZIP file, entirely in the browser.
  *
  * What it is for: replaces the Handlebars "HTML Edition" of earlier versions. The folder layout, the pages, the CSV files and the checks mirror the
@@ -11,9 +11,9 @@
  * the ZIP is compressed on fflate's own worker threads; a bounded window of chants is in flight, so memory stays flat for tens of thousands of chants.
  */
 import { defaultMeiProfile, emitMei, METADATA_MAPPING } from '@monodi/core/mei';
-import type { MetadataMapping } from '@monodi/core/mei';
+import type { MetadataMapping, PublicationContributor } from '@monodi/core/mei';
 import { rootToVolpiano } from '../volpiano/volpiano';
-import { DescriptionLinks, descriptionHtml } from './description';
+import { descriptionHtml } from './description';
 import { citationCff, contributorsMd, EXTRA_LAYOUT, licenseText, readmeMd, structureMd } from './dataset-docs';
 import { LAYOUT } from './dataset-layout.generated';
 import {
@@ -21,7 +21,7 @@ import {
   sourceRows, uniqueNames, VOLPIANO_COLUMNS, volpianoRow, Melody
 } from './dataset-data';
 import { buildRdf, normalizeVocabulary, RdfChant, RdfSource, toJsonLd, toTurtle } from './rdf';
-import { ChantEntry, FONT_FILES, FONT_LICENCE, chantPage, css, folioKey, indexPages, partPage, SORTS, SiteSource, sourcePage, volpianoPage } from './site-pages';
+import { ChantEntry, FONT_FILES, FONT_LICENCE, chantPage, css, indexPages, SORTS, SiteSource, sourcePage, volpianoPage } from './site-pages';
 import { SvgPool } from './svg-pool';
 import { ZipWriter } from './zip-writer';
 
@@ -94,8 +94,14 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   const now = o.now ?? new Date();
   const date = now.toISOString().slice(0, 10);
   const version = o.version || date;
-  const project = { ...mapping.project, ...(o.licenseUri !== undefined ? { licenseUri: o.licenseUri, licenseLabel: o.licenseLabel ?? o.licenseUri } : {}) };
-  const name = `${(mapping.project.seriesTitle || 'dataset').toLowerCase().replace(/\s+/g, '-')}-${version}`;
+  // Everything about the publisher comes from the publication settings of the workspace (settings tab "MEI"); there are no defaults of a project.
+  const pub = (o.publication ?? {}) as Record<string, any>;
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const licenseUri = o.licenseUri !== undefined ? o.licenseUri : text(pub.licenseUri);
+  const project = { seriesTitle: text(pub.seriesTitle), publisher: text(pub.publisher), funderName: text(pub.funderName), licenseUri,
+    licenseLabel: (o.licenseUri !== undefined ? o.licenseLabel : text(pub.licenseLabel)) || licenseUri, defaultTextLanguage: mapping.project.defaultTextLanguage };
+  const contributors: PublicationContributor[] = Array.isArray(pub.contributors) ? pub.contributors.filter((c: any) => c && text(c.name)) : [];
+  const name = `${project.seriesTitle.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'monodi-dataset'}-${version}`;
   const status = project.licenseUri ? 'candidate' : 'draft';
   const vocabulary = normalizeVocabulary(o.vocabulary); // before any work starts, so a wrong address fails at once
   const want = { mei: o.mei !== false, svg: o.svg !== false, rdf: o.rdf !== false, pages: o.pages !== false };
@@ -112,8 +118,6 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   }
   const names = new Map<string, string[]>();
   for (const [sid, docs] of docsBySource) names.set(sid, uniqueNames(docs.map(d => clean(d['dokumenten_id']) || String(d['id']))));
-  const chantPages = new Map<string, [string, string]>();
-  for (const s of sources) (docsBySource.get(s['id']) ?? []).forEach((d, i) => chantPages.set(String(d['id']).toLowerCase(), [folders.get(s['id'])!, names.get(s['id'])![i]]));
 
   const zip = new ZipWriter(name);
   const notGenerated: { id: string; reason: string }[] = [];
@@ -216,27 +220,17 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
           title: label(c.d, c.dname), sourceTitle: siglum, metadata: chantRows(c.d), svg, files,
           previous: prev ? [`../${prev.dname}/index.html`, '← ' + label(prev.d, prev.dname)] : null,
           following: next ? [`../${next.dname}/index.html`, label(next.d, next.dname) + ' →'] : null,
-          datasetTitle: siteTitle, summary: chantSummary(c.d), incipit: clean(c.d['textinitium']), volpiano: c.melody ? { text: c.melody.text, volpiano: c.melody.volpiano } : null,
-          online: project.documentBaseUri ? `${project.documentBaseUri}${c.d['id']}` : '' }));
+          datasetTitle: siteTitle, summary: chantSummary(c.d), incipit: clean(c.d['textinitium']), volpiano: c.melody ? { text: c.melody.text, volpiano: c.melody.volpiano } : null }));
         stats.pages++;
       });
-      const rewriter = new DescriptionLinks(sid, siglum, chantPages);
-      const description = descriptionHtml(descriptionMd, (u, t, c) => rewriter.rewrite(u, t, c));
-      const parts = [...rewriter.parts.values()].map((part, j, all) => {
-        const [first, last] = part.range;
-        const inside = entriesOfChants.filter(c => { const key = folioKey(c.folio); return key !== null && first <= key && key <= last; });
-        const nb = (n: number): [string, string] => [`../${all[n].slug}/index.html`, (n < j ? '← ' : '') + 'f. ' + all[n].folios + (n > j ? ' →' : '')];
-        zip.write(`${sdir}/contents/${part.slug}/index.html`, partPage(siglum, part.folios, part.label, inside, siteTitle, CHANT_EXTRA_ORDER, part.online, j ? nb(j - 1) : null, j + 1 < all.length ? nb(j + 1) : null));
-        stats.pages++;
-        return { path: `contents/${part.slug}/index.html`, folios: part.folios, label: part.label, chants: inside.length };
-      });
+      const description = descriptionHtml(descriptionMd);
       const library = joinNonEmpty(clean(s['bibliothek']), clean(s['bibliotheksort']));
       const fileLinks = ([['meta.json', 'metadata (JSON)', 'as Monodi stores it'], ['description.md', 'description (Markdown)', 'the source description'],
         ['iiif.json', 'IIIF manifests', 'references to IIIF manifests']] as const).filter(([e]) => zipHas(zip, `${sdir}/${sid}.${e}`)).map(([e, l, w]) => [`${sid}.${e}`, l, w] as [string, string, string]);
       zip.write(`${sdir}/index.html`, sourcePage({
         title: siglum, subtitle: joinNonEmpty(clean(s['bibliothek']), clean(s['bibliotheksort']), clean(s['bibliothekssignatur'])),
-        metadata: sourceRows(s, entries, level, mapping.project.defaultTextLanguage), descriptionHtml: description, chants: entriesOfChants, files: fileLinks, datasetTitle: siteTitle,
-        extraOrder: CHANT_EXTRA_ORDER, parts,
+        metadata: sourceRows(s, entries, level, project.defaultTextLanguage), descriptionHtml: description, chants: entriesOfChants, files: fileLinks, datasetTitle: siteTitle,
+        extraOrder: CHANT_EXTRA_ORDER,
         badges: [clean(s['quellentyp']), clean(s['datierung']), clean(s['herkunftsort']) && 'Origin: ' + clean(s['herkunftsort']), `${chants.length} chants`].filter(Boolean) as string[] }));
       stats.pages++;
       siteSources.push({ path: `${sdir}/index.html`, siglum, library, shelfmark: clean(s['bibliothekssignatur']), dating: clean(s['datierung']), type: clean(s['quellentyp']),
@@ -251,7 +245,7 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
         const files = [...c.written].map(e => ({ path: `${sdir}/documents/${c.dname}/${c.dname}.${e}`, type: e === 'mei' ? 'application/mei+xml' : 'application/json' }));
         if (want.pages) files.push({ path: `${sdir}/documents/${c.dname}/index.html`, type: 'text/html' });
         const extra = c.d['additionalData'] ?? c.d['custom'] ?? {};
-        rdfChants.push({ folder: `${sdir}/documents/${c.dname}`, sourceFolder: sdir, uuid: String(c.d['id']), id: clean(c.d['dokumenten_id']) || c.dname, incipit: clean(c.d['textinitium']),
+        rdfChants.push({ folder: `${sdir}/documents/${c.dname}`, sourceFolder: sdir, id: clean(c.d['dokumenten_id']) || c.dname, incipit: clean(c.d['textinitium']),
           genre: clean(c.d['gattung1']), genre2: clean(c.d['gattung2']), feast: clean(c.d['festtag']), celebration: clean(c.d['feier']), folio: clean(c.d['foliostart']),
           line: clean(c.d['zeilenstart']), cantusId: clean(extra['Cantus_ID']), volpiano: c.melody?.volpiano ?? '', pitches: c.melody?.pitches ?? '', text: c.melody?.text ?? '', files });
       });
@@ -262,7 +256,7 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   if (stats.noNotes) notGenerated.push({ id: 'ds.document_notes', reason: `${stats.noNotes} documents have no notation and are left out` });
   if (stats.meiErrors) notGenerated.push({ id: 'ds.document_mei', reason: `the MEI export failed for ${stats.meiErrors} documents` });
   if (want.mei && stats.mei === 0 && total) notGenerated.push({ id: 'ds.document_mei', reason: 'no MEI file was written' });
-  notGenerated.push({ id: 'ds.source_tei', reason: 'the TEI description of a source is written by CM-hub only (the browser generator has no TEI writer yet)' });
+  notGenerated.push({ id: 'ds.source_tei', reason: 'the browser generator has no TEI writer' });
 
   // files of the dataset root
   progress('files', 0, 1, 'writing the root files');
@@ -287,14 +281,15 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   }
   if (want.rdf) {
     const graph = buildRdf({ name, version, date, licenseUri: project.licenseUri, publisher: project.publisher, textLanguage: project.defaultTextLanguage,
-      documentBaseUri: project.documentBaseUri, sources: rdfSources, chants: rdfChants });
+      sources: rdfSources, chants: rdfChants });
     zip.write('rdf/dataset.ttl', toTurtle(graph, '../', vocabulary));
     zip.write('rdf/dataset.jsonld', toJsonLd(graph, '../', vocabulary));
   }
-  zip.write('docs/mapping/metadata-mapping.json', json(mapping));
-  zip.write('docs/CONTRIBUTORS.md', contributorsMd(mapping, version));
+  // The mapping as used, without the people and the project defaults of the shared specification: publisher and contributors are those of the workspace.
+  zip.write('docs/mapping/metadata-mapping.json', json({ ...mapping, project: { ...project, address: pub.address ?? [], language: pub.language ?? '' }, people: [], roles: [] }));
+  zip.write('docs/CONTRIBUTORS.md', contributorsMd(contributors, version, project.seriesTitle));
   zip.write('LICENSE.txt', licenseText({ seriesTitle: project.seriesTitle, publisher: project.publisher, funderName: project.funderName, licenseUri: project.licenseUri, licenseLabel: project.licenseLabel }));
-  zip.write('CITATION.cff', citationCff({ ...mapping, project }, version, date));
+  zip.write('CITATION.cff', citationCff(project, contributors, version, date, name));
   zip.write('docs/STRUCTURE.md', structureMd(level));
   const present = new Set<string>();
   for (const f of [...LAYOUT, ...EXTRA_LAYOUT]) if (zipHas(zip, f.path) || [...zip.files.keys()].some(p => matches(f.path, p))) present.add(f.id);

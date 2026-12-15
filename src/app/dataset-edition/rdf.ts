@@ -8,7 +8,7 @@
  * Design decisions (state 2026-12-15):
  * - **No persistent-identifier service.** The identifiers are relative IRIs that resolve against the location of the file (the files are in
  *   `rdf/`, so `<../sources/Ex_1/>` is the folder of a source in the dataset). Nothing is minted at w3id.org or another redirect service, and the JSON-LD
- *   carries its context inline (no remote context file is loaded). A chant also states its address on corpus-monodicum.de with `schema:sameAs`.
+ *   carries its context inline (no remote context file is loaded).
  * - **Common vocabularies first:** schema.org (`Dataset`, `Manuscript`, `MusicComposition`, `MediaObject`), Dublin Core terms (`identifier`,
  *   `isPartOf`, `license`) and DCAT (`Dataset`, `distribution`). Terms that no common vocabulary has (Volpiano melody, folio, siglum) use the
  *   prefix `ds:` (see `DATASET_VOCABULARY`; `rdf/dataset.ttl` defines them with a label and a comment).
@@ -125,12 +125,12 @@ export interface RdfSource {
 
 export interface RdfChant {
   /** Folder of the chant in the dataset, `sources/Ex_1/documents/Ex_1_001` */
-  folder: string; sourceFolder: string; uuid: string; id: string; incipit: string; genre: string; genre2: string; feast: string; celebration: string;
+  folder: string; sourceFolder: string; id: string; incipit: string; genre: string; genre2: string; feast: string; celebration: string;
   folio: string; line: string; cantusId: string; volpiano: string; pitches: string; text: string; files: { path: string; type: string }[];
 }
 
 export interface RdfDataset {
-  name: string; version: string; date: string; licenseUri: string; publisher: string; textLanguage: string; documentBaseUri: string;
+  name: string; version: string; date: string; licenseUri: string; publisher: string; textLanguage: string;
   sources: RdfSource[]; chants: RdfChant[];
 }
 
@@ -177,7 +177,6 @@ export function buildRdf(d: RdfDataset): Graph {
       .lit(id, 'ds:genre', c.genre, 'de').lit(id, 'ds:genreDetail', c.genre2, 'de').lit(id, 'ds:feast', c.feast, 'de').lit(id, 'ds:celebration', c.celebration, 'de')
       .lit(id, 'ds:folio', c.folio).lit(id, 'ds:line', c.line).lit(id, 'ds:cantusId', c.cantusId)
       .lit(id, 'ds:volpiano', c.volpiano).lit(id, 'ds:pitches', c.pitches).lit(id, 'ds:sungText', c.text, d.textLanguage || undefined);
-    if (c.uuid && d.documentBaseUri) g.iri(id, 'schema:sameAs', d.documentBaseUri + c.uuid);
     c.files.forEach(f => fileNode(id, f));
   }
   // The terms of the prefix `ds:` are defined at the end, so that the file explains itself.

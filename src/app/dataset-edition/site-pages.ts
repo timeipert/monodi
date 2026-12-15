@@ -19,7 +19,8 @@ export const HOME = 'Home';
 
 /** The style sheet; the `@font-face` rules only if the font files are part of the dataset. */
 export function css(withFonts: boolean): string {
-  return (withFonts ? FONT_CSS : '') + SITE_CSS;
+  // The comment at the top of the generated style sheet names the project of the Python writer; the style sheet of a dataset says only what it is.
+  return (withFonts ? FONT_CSS : '') + SITE_CSS.replace('Static pages of the Corpus Monodicum dataset (src/cmhub/site.py in CM-hub).', 'Static pages of the dataset.');
 }
 
 /** Python `html.escape(text, quote=True)`. */
@@ -246,32 +247,21 @@ export function chantTable(chants: ChantEntry[], extraOrder: readonly string[] =
     table(rows, { head: ['Chant', 'Folio', 'Line', 'Incipit', 'Genre', 'Feast', ...optional], numeric: [2], rowClasses: classes, caption, columnLang: { 3: 'la', 4: 'de', 5: 'de' } }), 'chants', 'Genre');
 }
 
-export interface PartEntry { path: string; folios: string; label: string; chants: number }
-
 export interface SourcePage {
   title: string; subtitle: string; metadata: FactRow[]; descriptionHtml: string; chants: ChantEntry[]; files: FileLink[]; datasetTitle: string;
-  extraOrder?: readonly string[]; badges?: string[]; notationLink?: string; parts?: PartEntry[];
+  extraOrder?: readonly string[]; badges?: string[]; notationLink?: string;
 }
 
 export function sourcePage(p: SourcePage): string {
   const [style, block] = chantTable(p.chants, p.extraOrder ?? [], '', `Chants of ${p.title}`);
   const sections: [string, string][] = [['#metadata', 'Metadata'], ['#files', 'Files']];
-  if (p.parts?.length) sections.push(['#parts', 'Parts of the book']);
   if (p.descriptionHtml) sections.push(['#description', 'Description']);
   if (p.notationLink) sections.push(['notation/index.html', 'Notation documentation']);
   sections.push(['#chants', 'Chants']);
-  let partsHtml = '';
-  if (p.parts?.length) {
-    const rows = p.parts.map(x => [link(x.path, 'f. ' + x.folios), esc(x.label), String(x.chants)]);
-    partsHtml = '<h2 id="parts">Parts of the book</h2><p class="note">The sections that the content table of the description names; each page lists the chants '
-      + 'of this dataset on those folios.</p>' + scroll(table(rows, { head: ['Folios', 'Content', 'Chants'], numeric: [2], caption: `Parts of ${p.title}`, columnLang: { 1: 'de' } }), 'Table of the parts of the book');
-  }
   const body = `<h1>${esc(p.title)}</h1><p class="lead">${esc(p.subtitle)}</p>` + metaList(p.badges ?? []) + toc(sections)
     + '<h2 id="metadata">Metadata</h2>' + facts(p.metadata)
     + '<h2 id="files">Files</h2>' + filesList(p.files)
-    + partsHtml
-    + (p.descriptionHtml ? '<h2 id="description">Description</h2><p class="note">Links lead to the pages of this dataset where it has the chant or the part; '
-      + '<span aria-hidden="true">↗</span> leads to the same place on corpus-monodicum.de.</p>' + p.descriptionHtml : '')
+    + (p.descriptionHtml ? '<h2 id="description">Description</h2>' + p.descriptionHtml : '')
     + `<h2 id="chants">Chants (${p.chants.length})</h2>` + block;
   return page(p.title, 2, [['../../index.html', HOME], ['', p.title]], body, { headExtra: style, footer: footerHtml(p.datasetTitle, 2) });
 }
@@ -284,21 +274,9 @@ function pager(previous: Neighbour, following: Neighbour, label: string): string
     + (following ? link(following[0], following[1], ' rel="next"') : '') + '</li></ul></nav>';
 }
 
-/** A part of a book (a section of the content table of the source description, e.g. `f. 1–215v Missale mit Tropen`): the chants on those folios. */
-export function partPage(sourceTitle: string, folios: string, label: string, chants: ChantEntry[], datasetTitle: string, extraOrder: readonly string[] = [], online = '',
-                         previous: Neighbour = null, following: Neighbour = null): string {
-  const title = `${sourceTitle}, f. ${folios}`;
-  const [style, block] = chantTable(chants, extraOrder, '../../', `Chants of ${title}`);
-  const body = `<h1>${esc(title)}</h1>` + (label ? `<p class="lead" lang="de">${esc(label)}</p>` : '')
-    + metaList([`${chants.length} chants in this dataset`, `part of ${sourceTitle}`]) + pager(previous, following, 'Neighbouring parts')
-    + (chants.length ? block : '<p class="note">This dataset has no chant on these folios.</p>')
-    + (online ? `<p class="note">The same selection on corpus-monodicum.de: <a href="${esc(online)}">search for f. ${esc(folios)}</a>.</p>` : '');
-  return page(title, 4, [['../../../../index.html', HOME], ['../../index.html', sourceTitle], ['', `f. ${folios}`]], body, { headExtra: style, footer: footerHtml(datasetTitle, 4) });
-}
-
 export interface ChantPage {
   title: string; sourceTitle: string; metadata: FactRow[]; svg: string | null; files: FileLink[]; previous: Neighbour; following: Neighbour; datasetTitle: string;
-  summary?: string[]; incipit?: string; volpiano?: { text: string; volpiano: string } | null; online?: string;
+  summary?: string[]; incipit?: string; volpiano?: { text: string; volpiano: string } | null;
 }
 
 export function chantPage(p: ChantPage): string {
@@ -318,7 +296,7 @@ export function chantPage(p: ChantPage): string {
     + '<h2 id="notation">Notation</h2>' + music + melody
     + '<h2 id="metadata">Metadata</h2>' + facts(p.metadata)
     + '<h2 id="files">Files</h2>' + filesList(p.files)
-    + (p.online ? `<p class="note">This chant on corpus-monodicum.de: <a href="${esc(p.online)}">${esc(p.online)}</a></p>` : '') + pg;
+    + pg;
   return page(p.title, 4, [['../../../../index.html', HOME], ['../../index.html', p.sourceTitle], ['', p.title]], body, { footer: footerHtml(p.datasetTitle, 4) });
 }
 
@@ -343,52 +321,3 @@ export function volpianoPage(rows: VolpianoRow[], datasetTitle: string, csvPath:
       columnLang: { 3: 'de', 4: 'la' }, columnClass: { 5: 'vp', 6: 'vp' } }), 'Table of the melodies');
   return page(`Melodies as Volpiano · ${datasetTitle}`, 1, [['../index.html', HOME], ['', 'Melodies as Volpiano']], body, { footer: footerHtml(datasetTitle, 1) });
 }
-
-// --------------------------------------------------------------------------- folios and the content table of a description
-
-const CM_DOCUMENT = /^https?:\/\/(?:www\.)?corpus-monodicum\.de\/d\/([0-9a-fA-F-]{36})\/?$/;
-const CM_SEARCH = /^https?:\/\/(?:www\.)?corpus-monodicum\.de\/search\//;
-
-/** (siglum, folio interval) of a link of the content table of a description: a search of corpus-monodicum.de for the chants of one source on some folios. */
-export function searchPart(url: string): [string, string] | null {
-  if (!CM_SEARCH.test(url)) return null;
-  let query: unknown;
-  try {
-    const q = new URL(url).searchParams.get('query');
-    query = JSON.parse(q ?? '[]');
-  } catch { return null; }
-  if (!Array.isArray(query)) return null;
-  const values: Record<string, string> = {};
-  for (const e of query) if (e && typeof e === 'object') values[String((e as any).uri ?? '').split('/').pop() ?? ''] = String((e as any).value ?? '').trim();
-  const siglum = values['documentQuelle_id'] ?? '', interval = values['documentFolioInterval'] ?? '';
-  delete values['documentQuelle_id']; delete values['documentFolioInterval'];
-  if (!siglum || !interval || Object.values(values).some(Boolean)) return null;
-  return [siglum, interval];
-}
-
-const FOLIO = /^\s*(\d+)\s*([a-z]?)\s*([rv]?)/i;
-
-/** A number to compare folios: `12` and `12r` are 24, `12v` is 25; a column letter does not change it. null if the text does not start with a folio number. */
-export function folioKey(text: string): number | null {
-  const m = FOLIO.exec(text ?? '');
-  if (!m) return null;
-  const side = m[3].toLowerCase() || (/^\s*\d+\s*[a-z]?\s*v/i.test(text) ? 'v' : '');
-  return parseInt(m[1], 10) * 2 + (side === 'v' ? 1 : 0);
-}
-
-/** (first, last) folio key of an interval such as `1-215v` or `13v–120`; a page without side means both sides at the end. */
-export function folioRange(interval: string): [number, number] | null {
-  const parts = interval.trim().split(/\s*[-–]\s*/);
-  if (parts.length < 2) return null;
-  const first = folioKey(parts[0]), second = folioKey(parts.slice(1).join('-'));
-  if (first === null || second === null) return null;
-  const last = /[rv]\s*$/i.test(parts.slice(1).join('-')) ? second : (second | 1);
-  return first <= last ? [first, last] : null;
-}
-
-/** The folder name of a part page: `1-215v` gives `f1-215v`. */
-export function partSlug(interval: string): string {
-  return 'f' + interval.replace(/–/g, '-').replace(/[^0-9A-Za-z]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
-export const CM_DOCUMENT_PATTERN = CM_DOCUMENT;
