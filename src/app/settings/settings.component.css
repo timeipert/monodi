@@ -426,3 +426,24 @@
 
 /* ── Uniform pane headers ─────────────────────────────────────────────────── */
 
+
+/* ── One look for card headings ───────────────────────────────────────────
+   The tabs were written at different times and used h4 to h6 with different colours and sizes for the same thing.
+   Every card heading is now a 0.95 rem semibold line on a light band, whatever tag the template uses. */
+.settings-content-col .card-header { background: var(--color-surface-muted) !important; border-bottom: 1px solid var(--color-border) !important; padding: .6rem 1rem !important; }
+.settings-content-col .card-header :is(h4, h5, h6),
+.settings-content-col .card-body > :is(h5, h6).fw-bold,
+.settings-content-col .card-body > div > div > :is(h5, h6).fw-bold {
+  font-size: .95rem; font-weight: 600; text-transform: none; letter-spacing: 0; margin-bottom: 0;
+}
+.settings-content-col .card-header .card-title { color: var(--color-text) !important; }
+
+/* Rarely used settings sit in a fold labelled "Advanced: ..." (HTML Edition, Workspace). Nothing is removed. */
+.settings-advanced { border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 0 1rem; background: var(--color-surface); }
+.settings-advanced > summary { padding: .75rem 0; font-weight: 600; font-size: .95rem; cursor: pointer; list-style: none; }
+.settings-advanced > summary::-webkit-details-marker { display: none; }
+.settings-advanced > summary::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--color-text-muted); }
+.settings-advanced[open] > summary::before { content: "▾"; }
+.settings-advanced[open] { padding-bottom: 1rem; }
+/* Section headings that sit outside a card (Workspace tab) use the same size as card headings. */
+.settings-content-col h5.fw-bold { font-size: 1rem; }
