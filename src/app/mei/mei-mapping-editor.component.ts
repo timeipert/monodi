@@ -10,6 +10,7 @@ import { MEI_PRESETS, MeiMappingProfileV2, MeiPatternRule, MeiSyllableTypeForm, 
 import { SAMPLE_DOCUMENT, SAMPLE_META } from './mei-sample';
 import { validateMeiProfile, MeiValidationError } from './mei-validation';
 import { checkAnnotations } from './mei-annotation-check';
+import { OpenSourceEvent } from './mei-written-panel.component';
 import { MeiSchemaRegistry } from './schema/mei-schema-registry.service';
 import { RootContainer, ContainerKind, LinePartKind } from '../types/model';
 import { downloadBlob } from '../download';
@@ -19,8 +20,8 @@ import { downloadBlob } from '../download';
 const PREVIEW_SYLLABLE_LIMIT = 40;
 const PREVIEW_MAX_ZEILEN = 2;
 
-type MeiTabId = 'general' | 'levels' | 'elements' | 'header' | 'patterns' | 'flags' | 'rules' | 'schema';
-interface MeiGroup { id: 'export' | 'annotations' | 'schema'; label: string; icon: string; tabs: MeiTabId[] }
+type MeiTabId = 'general' | 'levels' | 'elements' | 'header' | 'patterns' | 'flags' | 'rules' | 'schema' | 'written';
+interface MeiGroup { id: 'export' | 'annotations' | 'written' | 'schema'; label: string; icon: string; tabs: MeiTabId[] }
 
 @Component({
     selector: 'app-mei-mapping-editor',
@@ -306,6 +307,7 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
   readonly groups: MeiGroup[] = [
     { id: 'export',      label: 'Export format', icon: 'bi-file-earmark-code', tabs: ['general', 'levels', 'elements', 'header'] },
     { id: 'annotations', label: 'Annotations',   icon: 'bi-tags',              tabs: ['flags', 'patterns', 'rules'] },
+    { id: 'written',     label: 'What is written?', icon: 'bi-list-check',     tabs: ['written'] },
     { id: 'schema',      label: 'Schema',        icon: 'bi-patch-check',       tabs: ['schema'] }
   ];
 
@@ -317,7 +319,8 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
     { id: 'flags',    label: 'Flags',     hint: 'Your own markers, e.g. virga' },
     { id: 'patterns', label: 'Patterns',  hint: 'Fixed MEI per neume shape' },
     { id: 'rules',    label: 'Rules',     hint: 'Set attributes automatically' },
-    { id: 'schema',   label: 'Schema',    hint: 'Valid attributes and checks' }
+    { id: 'schema',   label: 'Schema',    hint: 'Valid attributes and checks' },
+    { id: 'written',  label: 'What is written?', hint: 'Every effect on a note, neume or syllable, with its source' }
   ];
 
   get group(): MeiGroup {
@@ -371,12 +374,26 @@ export class MeiMappingEditorComponent implements OnInit, OnDestroy {
       case 'flags': return 'flags';
       case 'rules': return 'rules';
       case 'schema': return 'schema';
+      case 'written': return 'written';
       default: return 'elements';
     }
   }
 
   setTab(t: MeiTabId) {
     this.selectNode(t === 'general' ? 'skeleton' : t === 'elements' ? this.lastEntity : t);
+  }
+
+  /** Rule that the Rules tab opens with (set when a row of "What is written?" is clicked). */
+  focusRuleId?: string;
+
+  /** A row of "What is written?" was clicked: open the place where its source is edited. */
+  openSource(e: OpenSourceEvent): void {
+    this.focusRuleId = undefined;
+    if (e.source === 'rule') { this.focusRuleId = e.ruleId; this.setTab('rules'); }
+    else if (e.source === 'flag') this.setTab('flags');
+    else if (e.source === 'pattern') this.setTab('patterns');
+    else if (/ in Levels$/.test(e.origin)) this.setTab('levels');
+    else this.selectNode(e.target === 'nc' ? 'note' : e.target);
   }
 
   tabCount(t: string): number | null {

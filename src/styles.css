@@ -171,6 +171,15 @@ button:disabled, .btn:disabled, .btn.disabled, [disabled] { cursor: not-allowed;
 .table { --bs-table-border-color: var(--color-border); }
 
 /* ── MEI flag buttons of the attribute dialog (mei-annotation-dialog.component.html) ── */
+/* "What is written?" tab */
+.written-dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .35rem; flex: none; }
+.written-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .75rem; padding: .2rem .5rem; border-left: 2px solid var(--bs-border-color, #dee2e6); margin-left: .3rem; font-size: .85rem; cursor: pointer; }
+.written-row:hover { background: var(--color-surface-muted, #f4f6f8); }
+.written-row.struck .written-value, .written-row.struck .written-origin { text-decoration: line-through; opacity: .6; }
+.written-row.inactive { opacity: .6; }
+.written-origin { font-weight: 500; min-width: 11rem; }
+.written-note { font-size: .75rem; }
+
 .mei-flag-btn {
   display: inline-flex; align-items: baseline; gap: .35rem;
   border: 1px solid var(--color-border); background: var(--color-surface); color: inherit;

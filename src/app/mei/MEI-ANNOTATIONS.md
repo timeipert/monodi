@@ -1,6 +1,6 @@
 # MEI annotations and schema catalogs in Monodi-Zero
 
-State: 2026-11-05. Baseline: commit `50b6aa1c` of `main` in the monorepo `monodi-platform` and the branch `feat/mei-review-workflow`, app `apps/monodi`.
+State: 2026-12-15 (section 3 extended with generic conditions, value templates, actions and the rule builder, Phases 1 to 4 of the plan to make rules apply to any field of the place being tested; the rest of this document: state 2026-11-05). Baseline: commit `50b6aa1c` of `main` in the monorepo `monodi-platform` and the branch `feat/mei-review-workflow`, app `apps/monodi`; section 3 on the branch `feat/mei-rules-generic-conditions` (phase 1: commit `35423dad`).
 
 **What it is for.** MEI (Music Encoding Initiative, an XML standard for music) has many more attributes than the Monodi data model has fields. This document describes how a person adds MEI attributes to notes, neumes and syllables, either by hand in the editor or automatically by rules, and how those attributes are checked against an MEI schema.
 
@@ -13,6 +13,7 @@ State: 2026-11-05. Baseline: commit `50b6aa1c` of `main` in the monorepo `monodi
 | set an attribute on one note, neume or syllable | editor: right-click a note → *MEI attributes* (section 2) |
 | set an attribute everywhere a condition holds | Settings → MEI Mapping → Annotations → *Rules* (section 3) |
 | check a transcription: which notes carry an attribute or a flag, which lack one | editor: sidebar tab *MEI* → *Overview* (section 2, "Reviewing a whole document") |
+| see everything the export writes on a note, neume or syllable, and which setting it comes from | Settings → MEI Mapping → *What is written?* (section 3, "What is written?") |
 | make a flag (for example V for virga) write an MEI attribute | Settings → MEI Mapping → Annotations → *Flags* (section 2, "Flags and MEI attributes") |
 | choose or load an MEI schema, allow my own attributes | Settings → MEI Mapping → *Schema* (section 4) |
 | understand how the pieces fit | section 1 |
@@ -91,7 +92,44 @@ A rule has conditions and attributes to set. All conditions that are filled in m
 | note type, liquescent, note flag | the note's type (Oriscus, Quilisma, …), liquescent state, or a flag it carries |
 | manuscript siglum | the rule applies to that manuscript only (the export is given the siglum) |
 
-The rule's **target** is the element that receives the attributes: each matching note (`nc`), the neume of a matching note, or its syllable. Values may use `{pname}` (pitch letter), `{oct}`, `{syllable}` and `{index}` (position in the neume, 1-based). The panel shows how many places a rule matches in the preview document. A rule with an invalid regular expression or pattern, or with no attribute, is skipped at export and shown with a warning.
+**Generic conditions (state 2026-12-15).** Besides the conditions above, a rule can carry any number of conditions of the form *field, operator, value* (`conditions` of `MeiAnnotationRule`; type `FieldCondition` in `packages/core/src/mei/rule-fields.ts`, which is authoritative for the list of fields). They are tested at every note of a neume of a syllable, so a condition can look at the note and at every level above it. All conditions of a rule, the fixed ones and the generic ones, must hold. A rule stored before 2026-12-15 has no generic conditions and writes exactly what it wrote before (checked in `packages/core/src/mei/annotations.test.ts` against a copy of the earlier engine).
+
+| Level | Fields | Meaning |
+|---|---|---|
+| source | `source.siglum`, `document.type` | manuscript siglum the export is given; document type (for example `Level1`) |
+| form part | `formteil.index`, `formteil.uuid`, `formteil.data.<name>` | position in the document (from 1); a data field of the form part, for example `formteil.data.signatur` |
+| line | `line.index`, `line.uuid`, `line.voices`, `line.notation` | position in the document (from 1); number of voices; `diastematic` or `adiastematic` |
+| syllable | `syllable.text`, `.type`, `.uuid`, `.index`, `.indexInLine`, `.neumes`, `.notes`, `syllable.mei.<name>` | text; type (`Normal`, `WithoutNotes`, …); positions (from 1); counts; an MEI attribute set by hand on the syllable |
+| neume | `neume.index`, `.voice`, `.pattern`, `.notes`, `.groups`, `neume.mei.<name>` | position in the syllable over all voices (from 1); voice (1 = main melody); pattern code of the whole neume; counts; an attribute set by hand on the neume |
+| note | `note.pitch`, `.letter`, `.pname`, `.oct`, `.type`, `.liquescent`, `.flags`, `.index`, `.group`, `.indexInGroup`, `.uuid`, `note.mei.<name>` | `G4`; `G`; `g`; octave; note type; liquescent; flag keys; positions in the neume and in the group (from 1); an attribute set by hand on the note |
+
+Operators: *is*, *is not*, *is one of* (comma-separated list), *contains* (text, case-insensitive; for a list: has the key), *matches* (JavaScript regular expression, case-insensitive), *is less than*, *is at most*, *is greater than*, *is at least* (numbers), *has a value*, *has no value*. A field of a level that does not apply at the place (a note field in a syllable without notes) has no value: *has no value* holds there, every other operator does not. A condition with an unknown field, an operator that does not suit the field, a missing value or an invalid regular expression makes the rule skipped at export and is shown on the rule with the reason (`ruleProblem`).
+
+A syllable without notes (a lost passage, type `WithoutNotes`) has no neume to test. A rule whose target is the syllable and whose conditions look at no note and no neume (for example `syllable.type is WithoutNotes`) still holds there.
+
+**Value templates (state 2026-12-15).** A value may contain placeholders in braces that read a field at the place of the match: `{syllable.text}`, `{neume.index}`, `{note.pname}{note.oct}`. After the field, functions can follow: `{syllable.text|slug}` (lower case, letters and digits only, other runs become `-`), `lower`, `upper`, `trim`, `pad:N` (zeros up to N digits: `{syllable.index|pad:3}` gives `007`); several can be chained. The older placeholders keep working as aliases: `{pname}` = `{note.pname}`, `{oct}` = `{note.oct}`, `{syllable}` = `{syllable.text}`, `{index}` = `{note.index}`. A placeholder of a level that does not apply gives an empty string. Text in braces that is not a field stays as written; a placeholder that starts with a level name but is not a field (`{syllable.txt}`) or names a function that does not exist is a mistake: the rule is skipped at export and shown with the reason.
+
+**Actions: element name and write mode (state 2026-12-15).** Besides setting attributes (`set`), a rule can carry `actions` (type `RuleAction` in `packages/core/src/mei/mapping.model.ts`) that change how the targeted element itself is written. A rule may have actions and no attributes.
+
+| Action | Meaning | Targets |
+|---|---|---|
+| `element` (name) | writes the element under another name, for example `<nc>` as `<punctum>`. The name may contain placeholders (`group-{neume.index}`). It must be an XML name without a prefix; a name that a template fills with something else is not applied. It overrides the element name of the entity mapping and of a note flag (`meiTag`). | note (`nc`), neume, syllable |
+| `mode` `never` | the element is left out. A neume or syllable that is not written passes its content to the element around it (as the settings *Levels* → neume or syllable *not written* do for the whole document); a note that is not written is missing from the MEI. | note, neume, syllable |
+| `mode` `always` | the element is written, also where the body structure (tab *Levels*) says otherwise. | note, neume, syllable |
+| `mode` `several` | a neume is written only when it has several notes (a neume of one note is replaced by the note). | neume |
+
+An action that does not suit the target (`several` on a note or syllable, an empty or malformed name) makes the rule skipped at export, with the reason shown in the rule's problem list. A flat, sharp or natural written as `<accid>` is not renamed and not left out by a rule; its attributes are set as before. The element name of a rule is checked against the active schema (an unknown element is a warning, an error under *Strict*) and the attributes of the rule are checked against the renamed element.
+
+**Conflicts.** Rules run in list order. For the same element, a later rule overrides an earlier one per kind of action: the element name of the last rule that sets one, the mode of the last rule that sets one, and per attribute name the last value; a value set by hand still wins for attributes. A rule that sets only an element name does not undo the mode of an earlier rule.
+
+**The rule builder (state 2026-12-15).** Settings → MEI Mapping → Annotations → *Rules* edits a rule as one sentence, for example `For the neume of every note where syllable text matches "^ky" and pitch is "G4": set @tilt = "s"; write it as <punctum>.` (`describeRule` in `mei/mei-rule-builder.ts`). The sentence is shown above the editor and, for a rule that is not open, under its name in the list. The editor has two parts:
+
+1. **Where.** The two fixed conditions that have their own form stay as inputs: the pattern of the neume (with whole or inside, which notes of the pattern, and "compare steps only") and the syllable text. Every other condition is a row *field, operator, value*: the field is chosen from a menu grouped by level (hover for what it holds), the operator list shows only operators that suit the field, and a field with fixed values (note type, syllable type, line notation) offers them as suggestions, as buttons for *is one of*, or, for note flags, the flags of the project. The buttons *+ Pitch*, *+ Note type*, *+ Note flag*, *+ Liquescent*, *+ Syllable type*, *+ Line*, *+ Voice* and *+ Any field…* add a row to complete. Each row shows its problem (an unknown field, a missing value, an invalid regular expression) under it. A rule stored before 2026-12-15 holds its note type, pitch, liquescent and flag conditions as fixed fields; when the rule is opened they move into this list (`withGenericConditions`), and the rule writes exactly what it wrote before (tested). The syllable text stays a fixed field because it also decides whether a syllable without notes can match.
+2. **Then.** The receiving element (note, neume or syllable), the attributes to set (with the attribute picker and schema check, as before), the element name (*Write the element as*) and the write mode (*as the export settings say*, *always*, *only when it has several notes*, *never*; only the modes that suit the receiving element are listed). A *Fields and placeholders* section lists every field with what it holds and the functions of a placeholder.
+
+Below, *Matches n places in the preview document* counts the places and lists up to eight examples (syllable text and pitches); the list on the left shows the count of each rule. The preview document is the document the settings page was opened with, or a sample. The places are not highlighted in the staff here: the staff of the editor is not part of the settings page (open, state 2026-12-15; the highlighting of section 2 works for values of the MEI tab, not for rules).
+
+**"What is written?" (state 2026-12-15).** Settings → MEI Mapping → *What is written?* lists, for the note (`nc`), the neume or the syllable, every effect of the profile on that element, in the order the export applies them (logic: `effectsOf` in `packages/core/src/mei/effects.ts`; view: `mei/mei-written-panel.component.*`). Rows are grouped by what they change: the element name, whether the element is written, and each attribute. A row shows its source (colour dot: export settings, note flag, pattern rule, rule), where it comes from (for example `Note (nc) in Elements`, `Flag V (Virga)`, `Rule "tilt of virga"`), what is written (fixed text, a template, or a data field in angle quotes such as `‹pitch name›`) and when it applies. Where several rows write the same attribute, element name or mode, a later row overrides an earlier one: a row that a later row hides at every element is struck through with the name of that row; a row that only conditional later rows may override says "may be overridden by …". A rule that is switched off or cannot run (section 3) stays in the list, marked, and overrides nothing. A click on a row opens where it is edited (the element in Elements, the Levels tab, the flag, the pattern, or the rule, which opens selected). The list is read-only and does not change what the export writes. Not listed: the attributes of the other entities (oriscus, quilisma, strophicus, liquescent in Elements), the attributes written for accidentals, the header, and attributes set by hand, which override every row (a note under the list says so). Open, state 2026-12-15: a view of one chosen note, which would apply the conditions of the rows to it; the Note view of the MEI tab shows that for a selected note.
 
 Rules are evaluated once per document by `buildAnnotationIndex` (`packages/core/src/mei/annotations.ts`) and merged by the emitter. They work in the headless export (`scripts/export-mei-batch.mjs`) because they are part of the profile.
 
@@ -123,7 +161,8 @@ node scripts/build-mei-catalog.mjs src/app/mei/mei-all.rng src/assets/mei/mei-5.
 
 | Check | Command |
 |---|---|
-| unit tests: catalog, RelaxNG parser, rules, emitter, carry-over of annotations | `npm run test:ci` (specs `mei/schema/rng-to-catalog.spec.ts`, `mei/mei-annotations.spec.ts`) |
+| unit tests: catalog, RelaxNG parser, rules, emitter, carry-over of annotations | `npm run test:ci` (specs `mei/schema/rng-to-catalog.spec.ts`, `mei/mei-annotations.spec.ts`, `mei/mei-annotation-rules.spec.ts`, `mei/mei-annotation-check.spec.ts`, `mei/mei-rule-builder.spec.ts`, `mei/mei-rules-panel.component.spec.ts`, `mei/mei-written-panel.component.spec.ts`) |
+| unit tests without a DOM: fields, generic conditions, value templates, equality with the earlier engine for rules without generic conditions | in `packages/core`: `npm test` (`src/mei/rule-fields.test.ts`, `src/mei/annotations.test.ts`, `src/mei/effects.test.ts`) |
 | unit tests: MEI tab (sources, Overview, highlighting, bulk actions, flags in the dialog) | `npm run test:ci` (specs `mei/mei-review.spec.ts`, `mei/mei-selection.spec.ts`, `mei/mei-annotation-dialog.component.spec.ts`) |
 | end to end: Rules tab, Schema tab, right-click dialog | build, serve, then `node scripts/mei-annotations-e2e.mjs --url http://localhost:4299` |
 
@@ -135,7 +174,13 @@ node scripts/build-mei-catalog.mjs src/app/mei/mei-all.rng src/assets/mei/mei-5.
 | `mei/schema/rng-to-catalog.ts` | RelaxNG → catalog (browser, Node and tests) |
 | `mei/schema/mei-schema-registry.service.ts` | the available catalogs, loading, persistence |
 | `packages/core/src/mei/annotations.ts` | rule engine, merging, helpers for hand-set attributes |
-| `mei/mei-annotation-check.ts` | report of rule and annotation problems against a catalog |
+| `packages/core/src/mei/rule-fields.ts` | the fields of a transcription a rule can read, generic conditions, value templates (state 2026-12-15) |
+| `packages/core/src/mei/effects.ts` | the effects of a profile on an element with their sources and overrides ("What is written?") |
+| `packages/core/src/mei/rule-text.ts` | the wording of a rule as a sentence |
+| `mei/mei-written-panel.component.*` | the view "What is written?" |
+| `mei/mei-rule-builder.ts` | menus and wording of the rule builder: fields by level, operators per field, `describeRule` (state 2026-12-15) |
+| `mei/mei-rules-panel.component.*` | the rule list and the builder |
+| `mei/mei-annotation-check.ts` | report of rule and annotation problems against a catalog (attributes, and the element name of an action `element`) |
 | `mei/mei-annotation-dialog.component.*` | the right-click dialog (attributes, shapes, flags of the note) |
 | `mei/mei-selection.ts` | Note view of the MEI tab: what the export writes on the selected note, its neume and its syllable |
 | `mei/mei-review.ts` | Overview of the MEI tab: every place with its attributes and their sources, counts, lenses, bulk actions (authoritative for the sources) |

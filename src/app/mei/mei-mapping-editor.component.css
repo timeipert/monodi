@@ -119,3 +119,7 @@
 
 .mei-subtabs { display: flex; flex-wrap: wrap; gap: .35rem; border-bottom: 1px solid var(--color-border, rgba(0,0,0,.1)); }
 .mei-checks summary { cursor: pointer; }
+
+/* Rules tab: the sentence that describes a rule */
+.rule-summary { background: var(--color-surface-muted, #f4f6f8); border-left: 3px solid var(--bs-primary, #0d6efd); padding: .4rem .6rem; font-size: .9rem; }
+.rule-sentence { font-size: .75rem; line-height: 1.25; }

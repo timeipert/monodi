@@ -1,4 +1,4 @@
-import { AnnotationTarget, MeiAnnotationRule } from '@monodi/core/mei';
+import { AnnotationTarget, CONDITION_OPERATORS, FieldCondition, MeiAnnotationRule, RuleAction } from '@monodi/core/mei';
 
 const TARGETS: AnnotationTarget[] = ['nc', 'neume', 'syllable'];
 
@@ -6,6 +6,28 @@ function stringMap(raw: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (raw && typeof raw === 'object') {
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
+
+/** Generic conditions: keeps the well-formed ones; a field that no longer exists is kept, so that the rules page can warn about it. */
+function sanitizeConditions(raw: unknown): FieldCondition[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FieldCondition[] = [];
+  for (const c of raw as any[]) {
+    if (!c || typeof c.field !== 'string' || !c.field || !CONDITION_OPERATORS.some(o => o.op === c.op)) continue;
+    out.push({ field: c.field, op: c.op, ...(typeof c.value === 'string' ? { value: c.value } : {}) });
+  }
+  return out;
+}
+
+/** Actions: keeps the well-formed ones (an action that cannot run is kept, so that the rules page can warn about it). */
+function sanitizeActions(raw: unknown): RuleAction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RuleAction[] = [];
+  for (const a of raw as any[]) {
+    if (a?.kind === 'element' && typeof a.name === 'string') out.push({ kind: 'element', name: a.name });
+    else if (a?.kind === 'mode' && ['always', 'several', 'never'].includes(a.mode)) out.push({ kind: 'mode', mode: a.mode });
   }
   return out;
 }
@@ -38,6 +60,8 @@ export function sanitizeAnnotationRules(raw: unknown): MeiAnnotationRule[] {
       ...(typeof r.sigle === 'string' && r.sigle ? { sigle: r.sigle } : {}),
       target: r.target,
       match,
+      ...(Array.isArray(r.conditions) && sanitizeConditions(r.conditions).length > 0 ? { conditions: sanitizeConditions(r.conditions) } : {}),
+      ...(sanitizeActions(r.actions).length > 0 ? { actions: sanitizeActions(r.actions) } : {}),
       set: stringMap(r.set)
     });
   }

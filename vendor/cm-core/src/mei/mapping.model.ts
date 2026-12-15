@@ -1,5 +1,6 @@
 import { applyBodyStructurePreset, bodyStructureOf, neumeBodyStructure } from './structure';
-import type { MeiBodyStructure } from './structure';
+import type { MeiBodyStructure, MeiLevelMode } from './structure';
+import type { FieldCondition } from './rule-fields';
 
 export interface MeiAttributeRule {
   name: string;                       // attribute name, e.g. "pname"
@@ -66,6 +67,24 @@ export function resolvePatternRule(
 export type AnnotationTarget = 'nc' | 'neume' | 'syllable';
 
 /**
+ * What a rule does to the element it targets, besides setting attributes (`MeiAnnotationRule.set`). A later rule overrides
+ * an earlier one for the same kind of action on the same element.
+ */
+export type RuleAction =
+  /**
+   * Writes the element under another name. The name may contain placeholders (see `rule-fields.ts`); it must be an XML name
+   * without a colon. Overrides the element name of the entity mapping and of a note flag (`meiTag`). Not applied to a flat,
+   * sharp or natural written as `<accid>`.
+   */
+  | { kind: 'element'; name: string }
+  /**
+   * How the element is written: `always`, `never` (the element is left out; for a neume or syllable its content stays, for a
+   * note the note is not written) or `several` (a neume only when it has several children; neume only). Overrides the
+   * mode of the body structure (tab Levels) for this element.
+   */
+  | { kind: 'mode'; mode: MeiLevelMode };
+
+/**
  * Rule that sets MEI attributes where its conditions all hold ("annotation rule"). Conditions that are
  * left out do not restrict. Rules run in list order at export; a later rule overrides an earlier one
  * for the same attribute, and an attribute set by hand on a note always wins.
@@ -93,8 +112,20 @@ export interface MeiAnnotationRule {
     /** Key of a note flag that the note must carry. */
     flag?: string;
   };
-  /** Attributes to set. A value may contain `{pname}`, `{oct}`, `{syllable}`, `{index}` (1-based position in the neume). */
+  /**
+   * Further conditions on any field of the place being tested (`syllable.type`, `line.index`, `note.mei.tilt`, ...;
+   * the fields are listed in `rule-fields.ts`). All must hold, together with those of `match`. A rule stored before
+   * 2026-12-15 has none, and behaves as before.
+   */
+  conditions?: FieldCondition[];
+  /**
+   * Attributes to set. A value may contain placeholders that read a field of the place being tested, for example
+   * `{syllable.text|slug}`, `{neume.index}`, `{note.pname}{note.oct}` (see `rule-fields.ts`). The older placeholders
+   * `{pname}`, `{oct}`, `{syllable}`, `{index}` (1-based position in the neume) keep working.
+   */
   set: Record<string, string>;
+  /** Further actions on the targeted element (state 2026-12-15); a rule stored before has none. */
+  actions?: RuleAction[];
 }
 
 /** How a syllable type of Monodi that is not `Normal` is written. */

@@ -535,7 +535,12 @@
 
           <!-- Rules -->
           @if (tab === 'rules' && activeProfile) {
-            <app-mei-rules-panel [profile]="activeProfile" [previewRoot]="rulesPreviewRoot" (changed)="emitChange()"></app-mei-rules-panel>
+            <app-mei-rules-panel [profile]="activeProfile" [previewRoot]="rulesPreviewRoot" [focusRuleId]="focusRuleId" (changed)="emitChange()"></app-mei-rules-panel>
+          }
+
+          <!-- What is written? -->
+          @if (tab === 'written' && activeProfile) {
+            <app-mei-written-panel [profile]="activeProfile" (openSource)="openSource($event)"></app-mei-written-panel>
           }
 
           <!-- Schema -->

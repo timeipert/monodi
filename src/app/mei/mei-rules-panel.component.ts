@@ -1,6 +1,11 @@
 import { Component, EventEmitter, Input, OnChanges, OnInit, Output } from '@angular/core';
 import * as VM from '../types/model';
-import { AnnotationTarget, MeiAnnotationRule, MeiMappingProfileV2, conditionProblem, previewRule, ruleProblem, AttrIssue, MeiAttrDef, MeiSchemaCatalog, attributesOf, checkAttribute } from '@monodi/core/mei';
+import {
+  AnnotationTarget, ConditionOperator, MODES_OF_TARGET, MeiAnnotationRule, MeiLevelMode, MeiMappingProfileV2, RULE_FIELDS, TEMPLATE_FUNCTIONS,
+  conditionProblem, fieldConditionProblem, fieldDef, previewRule, ruleProblem, withGenericConditions, AttrIssue, MeiAttrDef, MeiSchemaCatalog,
+  attributesOf, checkAttribute, FieldCondition
+} from '@monodi/core/mei';
+import { ConditionPreset, LEVEL_TITLES, describeRule, fieldGroups, needsValue, newCondition, operatorsFor, withField, withOperator } from './mei-rule-builder';
 import { newAnnotationRule } from './mei-annotation-rules';
 import { targetElements } from './mei-annotation-check';
 import { MeiSchemaRegistry } from './schema/mei-schema-registry.service';
@@ -9,9 +14,11 @@ import { getNoteFlagDefs } from '@monodi/core/document';
 export const NOTE_TYPES = ['Normal', 'Oriscus', 'Quilisma', 'Strophicus', 'Liquescent', 'Ascending', 'Descending', 'Flat', 'Natural', 'Sharp'];
 
 /**
- * Editor for the annotation rules of a MEI profile: "where these conditions hold, set these attributes".
- * Lives in the MEI settings tab "Rules". Each rule shows how many places it matches in the preview
- * document, so a rule can be checked before an export.
+ * Editor for the annotation rules of a MEI profile: "where these conditions hold, do this to the element". A rule
+ * reads as one sentence (`describeRule`). Conditions are fields of the transcription (note, neume, syllable, line, form
+ * part, source) with an operator and a value; what a rule does is setting attributes, writing the element under another
+ * name and changing whether it is written (state 2026-12-15). Lives in the MEI settings tab "Rules". Each rule shows
+ * how many places it matches in the preview document, so a rule can be checked before an export.
  */
 @Component({
   selector: 'app-mei-rules-panel',
@@ -22,11 +29,28 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
   @Input() profile!: MeiMappingProfileV2;
   /** Document that the match counts are computed on (the editor's preview document). */
   @Input() previewRoot!: VM.RootContainer;
+  /** Rule to select when the panel opens (from "What is written?"). */
+  @Input() focusRuleId?: string;
   @Output() changed = new EventEmitter<void>();
 
   selectedId: string | null = null;
   readonly noteTypes = NOTE_TYPES;
   readonly flags = getNoteFlagDefs();
+  readonly fieldGroups = fieldGroups();
+  readonly fields = RULE_FIELDS;
+  readonly levelTitles = LEVEL_TITLES;
+  readonly functions = TEMPLATE_FUNCTIONS;
+  readonly placeholderExample = '{syllable.text|slug}-{neume.index}';
+  readonly presets: { key: ConditionPreset; label: string; title: string }[] = [
+    { key: 'pitch', label: 'Pitch', title: 'Note pitch, for example G4 (a regular expression)' },
+    { key: 'noteType', label: 'Note type', title: 'Oriscus, Quilisma, ...' },
+    { key: 'flag', label: 'Note flag', title: 'A flag the note carries, for example V' },
+    { key: 'liquescent', label: 'Liquescent', title: 'Whether the note is liquescent' },
+    { key: 'syllableType', label: 'Syllable type', title: 'For example a syllable without notes' },
+    { key: 'line', label: 'Line', title: 'The line the note stands in' },
+    { key: 'voice', label: 'Voice', title: 'Main melody or a further voice' },
+    { key: 'any', label: 'Any field…', title: 'Any other field of the transcription' }
+  ];
   catalog?: MeiSchemaCatalog;
   private previewCache = new Map<string, { count: number; samples: string[] }>();
   private suggestionCache = new Map<AnnotationTarget, MeiAttrDef[]>();
@@ -41,7 +65,23 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
   ngOnChanges(): void {
     this.previewCache.clear();
     this.loadCatalog();
+    if (this.focusRuleId && this.rules.some(r => r.id === this.focusRuleId)) this.selectedId = this.focusRuleId;
     if (!this.selectedId && this.rules.length > 0) this.selectedId = this.rules[0].id;
+    this.normalizeSelected();
+  }
+
+  /**
+   * A rule stored before 2026-12-15 holds its note type, pitch, liquescent and flag conditions as fixed fields. They are
+   * moved into the list of conditions when the rule is opened, so that one list shows them all. The rule writes the same.
+   */
+  private normalizeSelected(): void {
+    const r = this.selected;
+    if (!r) return;
+    const m = r.match;
+    if (!(m.noteTypes?.length || m.pitch || m.liquescent !== undefined || m.flag)) return;
+    const n = withGenericConditions(r);
+    r.match = n.match;
+    if (n.conditions) r.conditions = n.conditions;
   }
 
   private loadCatalog(): void {
@@ -57,7 +97,7 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
     return this.rules.find(r => r.id === this.selectedId);
   }
 
-  select(id: string): void { this.selectedId = id; }
+  select(id: string): void { this.selectedId = id; this.normalizeSelected(); }
 
   add(): void {
     const r = newAnnotationRule();
@@ -98,9 +138,11 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
 
   /** The less common conditions are folded away unless one of them is set. */
   moreConditionsSet(r: MeiAnnotationRule): boolean {
-    const m = r.match;
-    return !!(m.position || m.noteTypes?.length || m.liquescent !== undefined || m.flag || r.sigle);
+    return !!(r.match.position || r.match.neume);
   }
+
+  /** The sentence that describes a rule. */
+  describe(r: MeiAnnotationRule): string { return describeRule(r); }
 
   get neumeText(): string { return this.selected?.match.neume?.text ?? ''; }
   set neumeText(v: string) {
@@ -133,25 +175,109 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
     this.touch();
   }
 
-  setText(key: 'syllableText' | 'pitch' | 'flag' | 'sigle', value: string): void {
+  setText(key: 'syllableText' | 'sigle', value: string): void {
     const r = this.selected!;
     if (key === 'sigle') { if (value.trim()) r.sigle = value.trim(); else delete r.sigle; }
     else if (value.trim()) r.match[key] = value; else delete r.match[key];
     this.touch();
   }
 
-  hasType(t: string): boolean { return !!this.selected?.match.noteTypes?.includes(t); }
-  toggleType(t: string): void {
-    const m = this.selected!.match;
-    const list = new Set(m.noteTypes ?? []);
-    if (list.has(t)) list.delete(t); else list.add(t);
-    if (list.size > 0) m.noteTypes = [...list]; else delete m.noteTypes;
+  // ---- conditions on fields ---------------------------------------------------------------
+
+  get conditions(): FieldCondition[] { return this.selected?.conditions ?? []; }
+
+  addCondition(preset: ConditionPreset): void {
+    const r = this.selected!;
+    (r.conditions ??= []).push(newCondition(preset));
     this.touch();
   }
 
-  get liquescent(): string { const v = this.selected?.match.liquescent; return v === undefined ? 'any' : v ? 'yes' : 'no'; }
-  set liquescent(v: string) {
-    if (v === 'any') delete this.selected!.match.liquescent; else this.selected!.match.liquescent = v === 'yes';
+  removeCondition(i: number): void {
+    const r = this.selected!;
+    r.conditions!.splice(i, 1);
+    if (r.conditions!.length === 0) delete r.conditions;
+    this.touch();
+  }
+
+  setConditionField(i: number, field: string): void {
+    const list = this.selected!.conditions!;
+    list[i] = withField(list[i], field.trim());
+    this.touch();
+  }
+
+  setConditionOperator(i: number, op: string): void {
+    const list = this.selected!.conditions!;
+    list[i] = withOperator(list[i], op as ConditionOperator);
+    this.touch();
+  }
+
+  setConditionValue(i: number, value: string): void {
+    this.selected!.conditions![i].value = value;
+    this.touch();
+  }
+
+  operatorsOf(c: FieldCondition) { return operatorsFor(c.field); }
+  needsValue(c: FieldCondition): boolean { return needsValue(c.op); }
+  conditionProblemOf(c: FieldCondition): string | null { return fieldConditionProblem(c); }
+  /** The field is one the catalogue lists (not a name typed by hand that was never valid). */
+  isListedField(c: FieldCondition): boolean { return RULE_FIELDS.some(f => f.path === c.field); }
+  fieldHelp(c: FieldCondition): string { return fieldDef(c.field)?.description ?? ''; }
+
+  /** A list of fixed values with "is one of" is shown as buttons that switch each value on and off. */
+  isChoiceList(c: FieldCondition): boolean { return c.op === 'isOneOf' && this.valueChoices(c).length > 0; }
+  chosen(c: FieldCondition, v: string): boolean { return (c.value ?? '').split(',').map(x => x.trim()).includes(v); }
+  toggleChoice(i: number, v: string): void {
+    const c = this.selected!.conditions![i];
+    const set = new Set((c.value ?? '').split(',').map(x => x.trim()).filter(x => x));
+    if (set.has(v)) set.delete(v); else set.add(v);
+    c.value = this.valueChoices(c).filter(x => set.has(x)).join(',');
+    this.touch();
+  }
+
+  /** Values to suggest for a condition: the fixed values of the field, or the flags of the project. */
+  valueChoices(c: FieldCondition): string[] {
+    if (c.field === 'note.flags') return this.flags.map(f => f.key);
+    return fieldDef(c.field)?.values ?? [];
+  }
+
+  // ---- what the rule does to the element --------------------------------------------------
+
+  readonly modeLabels: Record<MeiLevelMode, string> = { always: 'always', several: 'only when it has several notes', never: 'never (leave it out)' };
+
+  get modesOfTarget(): MeiLevelMode[] { return MODES_OF_TARGET[this.selected?.target ?? 'nc']; }
+
+  get elementName(): string {
+    const a = [...(this.selected?.actions ?? [])].reverse().find(x => x.kind === 'element');
+    return a && a.kind === 'element' ? a.name : '';
+  }
+  set elementName(v: string) {
+    const r = this.selected!;
+    const rest = (r.actions ?? []).filter(a => a.kind !== 'element');
+    r.actions = v.trim() ? [...rest, { kind: 'element', name: v.trim() }] : rest;
+    if (r.actions.length === 0) delete r.actions;
+    this.touch();
+  }
+
+  get writeMode(): string {
+    const a = [...(this.selected?.actions ?? [])].reverse().find(x => x.kind === 'mode');
+    return a && a.kind === 'mode' ? a.mode : 'default';
+  }
+  set writeMode(v: string) {
+    const r = this.selected!;
+    const rest = (r.actions ?? []).filter(a => a.kind !== 'mode');
+    r.actions = v === 'default' ? rest : [...rest, { kind: 'mode', mode: v as MeiLevelMode }];
+    if (r.actions.length === 0) delete r.actions;
+    this.touch();
+  }
+
+  /** A mode that does not suit the new target is dropped. */
+  targetChanged(): void {
+    const r = this.selected!;
+    if (r.actions) {
+      r.actions = r.actions.filter(a => a.kind !== 'mode' || MODES_OF_TARGET[r.target].includes(a.mode));
+      if (r.actions.length === 0) delete r.actions;
+    }
+    this.suggestionCache.clear();
     this.touch();
   }
 
@@ -218,7 +344,7 @@ export class MeiRulesPanelComponent implements OnInit, OnChanges {
 
   preview(r: MeiAnnotationRule): { count: number; samples: string[] } {
     let p = this.previewCache.get(r.id);
-    if (!p) { p = previewRule(this.previewRoot, r); this.previewCache.set(r.id, p); }
+    if (!p) { p = previewRule(this.previewRoot, r, 8); this.previewCache.set(r.id, p); }
     return p;
   }
 }

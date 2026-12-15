@@ -1,0 +1,38 @@
+<div class="p-4 pb-2">
+  <p class="mei-lead mb-2">
+    Everything the export profile does to one kind of element, in the order the export applies it: the export settings first, then note flags,
+    pattern rules and annotation rules. Where several rows write the same attribute, a later row overrides an earlier one; a row that a later
+    one hides completely is struck through. Click a row to open the place where it is edited.
+  </p>
+  <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Element">
+    @for (t of targets; track t.key) {
+      <button type="button" class="btn" [class.btn-primary]="target === t.key" [class.btn-outline-secondary]="target !== t.key" (click)="target = t.key">{{ t.label }}</button>
+    }
+  </div>
+  <div class="small mb-2">
+    @for (s of sources; track s.key) {
+      <span class="me-3" [title]="s.where"><span class="written-dot" [style.background]="sourceColour(s.key)"></span>{{ s.label }}</span>
+    }
+  </div>
+</div>
+
+<div class="px-4 pb-4 mei-pane" data-testid="written-list">
+  @for (g of groups; track g.kind + g.name) {
+    <div class="written-group mb-3">
+      <div class="fw-medium font-monospace">{{ g.title }}</div>
+      @for (e of g.rows; track trackRow($index, e)) {
+        <div class="written-row" [class.struck]="e.overridden?.completely" [class.inactive]="e.inactive" role="button" tabindex="0"
+             (click)="open(e)" (keydown.enter)="open(e)" [title]="'Open ' + e.origin">
+          <span class="written-dot" [style.background]="sourceColour(e.source)" [title]="sourceLabel(e.source)"></span>
+          <span class="written-origin">{{ e.origin }}</span>
+          <span class="written-value font-monospace">{{ e.value }}</span>
+          <span class="written-when text-muted">{{ e.when ? 'when ' + e.when : 'at every ' + (target === 'nc' ? 'note' : target) }}</span>
+          @if (e.overridden; as o) { <span class="written-note">hidden by {{ o.by }}</span> }
+          @else if (e.mayBeOverriddenBy.length > 0) { <span class="written-note text-muted">may be overridden by {{ e.mayBeOverriddenBy.join(', ') }}</span> }
+          @if (e.inactive) { <span class="written-note text-danger">{{ e.inactive }}</span> }
+        </div>
+      }
+    </div>
+  }
+  <div class="small text-muted">{{ byHandNote }}</div>
+</div>

@@ -9,9 +9,15 @@
  * Angular-free, so the dialog, the headless export and the tests use it directly.
  */
 import * as VM from '../document/model';
-import type { AnnotationTarget, MeiAnnotationRule } from './mapping.model';
+import type { AnnotationTarget, MeiAnnotationRule, RuleAction } from './mapping.model';
+import type { MeiLevelMode } from './structure';
 import { compileNeumeQuery, neumesOfSyllable, pickTargetNotes } from '../document/flag-patterns';
 import { isValidAttributeName } from './schema-catalog';
+import {
+  FIELD_LEVELS, collectSites, conditionsDeepestLevel, evalFieldConditions, fieldConditionsProblem, fillTemplate,
+  neumeEntries, templateProblem, withNeume, withNote
+} from './rule-fields';
+import type { FieldCondition, RuleScope } from './rule-fields';
 
 export type AttrMap = Record<string, string>;
 
@@ -22,10 +28,18 @@ export interface AnnotationIndex {
   neume: Map<string, AttrMap>;
   /** syllable uuid → attributes for the `<syllable>` */
   syllable: Map<string, AttrMap>;
+  /** Element name set by a rule (action `element`), under the same keys as the attributes. */
+  elementName: { nc: Map<string, string>; neume: Map<string, string>; syllable: Map<string, string> };
+  /** Write mode set by a rule (action `mode`), under the same keys as the attributes. */
+  mode: { nc: Map<string, MeiLevelMode>; neume: Map<string, MeiLevelMode>; syllable: Map<string, MeiLevelMode> };
 }
 
 export function emptyIndex(): AnnotationIndex {
-  return { nc: new Map(), neume: new Map(), syllable: new Map() };
+  return {
+    nc: new Map(), neume: new Map(), syllable: new Map(),
+    elementName: { nc: new Map(), neume: new Map(), syllable: new Map() },
+    mode: { nc: new Map(), neume: new Map(), syllable: new Map() }
+  };
 }
 
 /**
@@ -46,41 +60,91 @@ function safeRegex(source: string | undefined): RegExp | null | 'none' {
   try { return new RegExp(source, 'i'); } catch { return null; }
 }
 
-/** Why the conditions of a rule cannot be evaluated (null = fine): an invalid regular expression or pattern code. */
+/** Why the conditions of a rule cannot be evaluated (null = fine): an invalid regular expression or pattern code, or a generic condition that cannot be evaluated. */
 export function conditionProblem(rule: MeiAnnotationRule): string | null {
   if (safeRegex(rule.match.syllableText) === null) return 'The syllable text is not a valid regular expression.';
   if (safeRegex(rule.match.pitch) === null) return 'The pitch is not a valid regular expression.';
   if (rule.match.neume?.text && !compileNeumeQuery(rule.match.neume)) return 'The neume pattern is not valid (use * u d e ? [ ]).';
-  return null;
+  return fieldConditionsProblem(rule.conditions);
 }
 
-/** Why a rule cannot run (null = fine): a condition that cannot be evaluated, or attributes that cannot be set. */
+/** An element name a rule may write: letters, digits, `_`, `-`, `.`, starting with a letter or `_`; no prefix. */
+const ELEMENT_NAME = /^[A-Za-z_][\w.-]*$/;
+
+/** The write modes each target accepts. */
+export const MODES_OF_TARGET: Record<AnnotationTarget, MeiLevelMode[]> = {
+  nc: ['always', 'never'],
+  neume: ['always', 'several', 'never'],
+  syllable: ['always', 'never']
+};
+
+/** Why an action cannot run on `target` (null = fine). */
+export function actionProblem(action: RuleAction, target: AnnotationTarget): string | null {
+  if (action.kind === 'element') {
+    if (!action.name.trim()) return 'The element name is empty.';
+    const tpl = templateProblem(action.name);
+    if (tpl) return `The element name: ${tpl}`;
+    if (!action.name.includes('{') && !ELEMENT_NAME.test(action.name.trim())) return `"${action.name}" is not an element name (letters, digits, _ - . only, no prefix).`;
+    return null;
+  }
+  if (action.kind === 'mode') {
+    if (!MODES_OF_TARGET[target].includes(action.mode)) return `The mode "${action.mode}" does not apply to ${target === 'nc' ? 'a note' : target === 'neume' ? 'a neume' : 'a syllable'} (use ${MODES_OF_TARGET[target].join(', ')}).`;
+    return null;
+  }
+  return 'Unknown action.';
+}
+
+/** Why a rule cannot run (null = fine): a condition that cannot be evaluated, attributes or actions that cannot be applied, or a value template that cannot be filled. */
 export function ruleProblem(rule: MeiAnnotationRule): string | null {
   const cond = conditionProblem(rule);
   if (cond) return cond;
   const bad = Object.keys(rule.set).find(n => !isValidAttributeName(n));
   if (bad) return `"${bad}" is not an attribute name that can be set.`;
-  if (Object.keys(rule.set).length === 0) return 'The rule sets no attribute.';
+  if (Object.keys(rule.set).length === 0 && (rule.actions ?? []).length === 0) return 'The rule sets no attribute and has no action.';
+  for (const [name, value] of Object.entries(rule.set)) {
+    const problem = templateProblem(value);
+    if (problem) return `The value of "${name}": ${problem}`;
+  }
+  for (const action of rule.actions ?? []) {
+    const problem = actionProblem(action, rule.target);
+    if (problem) return problem;
+  }
   return null;
 }
 
-function fill(template: string, note: VM.Note, syllable: VM.Syllable, index: number): string {
-  return template
-    .replace(/\{pname\}/g, note.base.toLowerCase())
-    .replace(/\{oct\}/g, String(note.octave))
-    .replace(/\{syllable\}/g, syllable.text ?? '')
-    .replace(/\{index\}/g, String(index));
+/**
+ * The same rule with its fixed note-level conditions (note types, pitch, liquescent, flag) written as generic conditions,
+ * so that the settings page shows one list of conditions. Writes exactly what the rule wrote before (tested in
+ * `annotations.test.ts`). The syllable text, the neume pattern and the notes of the pattern stay in `match`: the first
+ * one also decides whether a syllable without notes can match, the others have no form as a field condition.
+ */
+export function withGenericConditions(rule: MeiAnnotationRule): MeiAnnotationRule {
+  const m = { ...rule.match };
+  const conditions: FieldCondition[] = [...(rule.conditions ?? [])];
+  if (m.noteTypes && m.noteTypes.length > 0) conditions.push({ field: 'note.type', op: 'isOneOf', value: m.noteTypes.join(',') });
+  if (m.pitch) conditions.push({ field: 'note.pitch', op: 'matches', value: m.pitch });
+  if (m.liquescent !== undefined) conditions.push({ field: 'note.liquescent', op: 'is', value: String(m.liquescent) });
+  if (m.flag) conditions.push({ field: 'note.flags', op: 'is', value: m.flag });
+  delete m.noteTypes; delete m.pitch; delete m.liquescent; delete m.flag;
+  const out: MeiAnnotationRule = { ...rule, match: m };
+  if (conditions.length > 0) out.conditions = conditions; else delete out.conditions;
+  return out;
 }
 
 export interface RuleHit {
   syllable: VM.Syllable;
   neume: VM.NonSpaced;
-  /** Notes that matched (for target `neume` and `syllable` too: the notes that triggered the rule). */
+  /**
+   * Notes that matched (for target `neume` and `syllable` too: the notes that triggered the rule). Empty for a syllable
+   * without notes that matched a rule whose target is the syllable and whose conditions look at no note or neume.
+   */
   notes: VM.Note[];
+  /** The place of the hit down to the neume (the note level is added per note with `withNote`), for value templates. */
+  scope: RuleScope;
 }
 
-/** Every place where a rule's conditions hold. */
-export function matchRule(root: VM.RootContainer, rule: MeiAnnotationRule): RuleHit[] {
+/** Every place where a rule's conditions hold. `sigle` is the manuscript siglum the export is given (field `source.siglum`). */
+export function matchRule(root: VM.RootContainer, rule: MeiAnnotationRule, sigle?: string): RuleHit[] {
   if (conditionProblem(rule)) return [];
   const m = rule.match;
   const textRe = safeRegex(m.syllableText);
@@ -89,25 +153,38 @@ export function matchRule(root: VM.RootContainer, rule: MeiAnnotationRule): Rule
   const which = m.position?.which ?? 'all';
   const nth = m.position?.nth ?? 1;
   const types = m.noteTypes && m.noteTypes.length > 0 ? new Set(m.noteTypes) : null;
+  const conditions = rule.conditions && rule.conditions.length > 0 ? rule.conditions : undefined;
+  const looksAtNotes = !!(m.neume?.text || m.position || types || m.pitch || m.liquescent !== undefined || m.flag)
+    || FIELD_LEVELS.indexOf(conditionsDeepestLevel(conditions)) >= FIELD_LEVELS.indexOf('neume');
   const hits: RuleHit[] = [];
 
-  for (const syl of VM.getSyllables(root)) {
+  for (const site of collectSites(root, sigle)) {
+    const syl = site.syllable;
     if (textRe instanceof RegExp && !textRe.test(syl.text ?? '')) continue;
-    for (const neume of neumesOfSyllable(syl)) {
+    for (const entry of neumeEntries(syl)) {
+      const neume = entry.neume;
       let candidates: VM.Note[][];
       if (neumeMatch) {
         candidates = neumeMatch(neume).map(h => pickTargetNotes(h.notes, which, nth));
       } else {
         candidates = [pickTargetNotes(notesOfNeume(neume), which, nth)];
       }
+      const neumeScope = withNeume(site.scope, entry);
       for (const notes of candidates) {
         const kept = notes.filter(n =>
           (!types || types.has(n.noteType)) &&
           (!(pitchRe instanceof RegExp) || pitchRe.test(`${n.base}${n.octave}`)) &&
           (m.liquescent === undefined || !!n.liquescent === m.liquescent) &&
-          (!m.flag || (n.flags ?? []).includes(m.flag)));
-        if (kept.length > 0) hits.push({ syllable: syl, neume, notes: kept });
+          (!m.flag || (n.flags ?? []).includes(m.flag)) &&
+          (!conditions || evalFieldConditions(conditions, withNote(neumeScope, n))));
+        if (kept.length > 0) hits.push({ syllable: syl, neume, notes: kept, scope: neumeScope });
       }
+    }
+    // A syllable without notes (for example a lost passage) has no neume to test. A rule for the syllable that looks
+    // at no note and no neume can still hold there, for example "syllable.type is WithoutNotes".
+    if (conditions && rule.target === 'syllable' && !looksAtNotes && site.scope.syllable?.notes === 0
+      && evalFieldConditions(conditions, site.scope)) {
+      hits.push({ syllable: syl, neume: { nonSpaced: [] }, notes: [], scope: site.scope });
     }
   }
   return hits;
@@ -118,17 +195,28 @@ export function buildAnnotationIndex(root: VM.RootContainer, rules: MeiAnnotatio
   const index = emptyIndex();
   for (const rule of rules ?? []) {
     if (!rule.enabled || (rule.sigle && rule.sigle !== sigle)) continue;
-    for (const hit of matchRule(root, rule)) {
-      const neumeNotes = notesOfNeume(hit.neume);
-      const put = (map: Map<string, AttrMap>, key: string, note: VM.Note) => {
-        const cur = map.get(key) ?? {};
-        const idx = neumeNotes.indexOf(note) + 1;
-        for (const [name, value] of Object.entries(rule.set)) cur[name] = fill(value, note, hit.syllable, idx);
-        map.set(key, cur);
+    // Skipped like a rule with a bad condition: a placeholder that names no field would write its own text into the MEI,
+    // and an action that cannot run would write something the person did not ask for.
+    if (Object.values(rule.set).some(v => templateProblem(v)) || (rule.actions ?? []).some(a => actionProblem(a, rule.target))) continue;
+    for (const hit of matchRule(root, rule, sigle)) {
+      const put = (target: AnnotationTarget, key: string, note: VM.Note | undefined) => {
+        const scope = note ? withNote(hit.scope, note) : hit.scope;
+        if (Object.keys(rule.set).length > 0 || (rule.actions ?? []).length === 0) {
+          const cur = index[target].get(key) ?? {};
+          for (const [name, value] of Object.entries(rule.set)) cur[name] = fillTemplate(value, scope);
+          index[target].set(key, cur);
+        }
+        for (const action of rule.actions ?? []) {
+          if (action.kind === 'mode') index.mode[target].set(key, action.mode);
+          else {
+            const name = fillTemplate(action.name, scope).trim();
+            if (ELEMENT_NAME.test(name)) index.elementName[target].set(key, name);
+          }
+        }
       };
-      if (rule.target === 'nc') for (const n of hit.notes) put(index.nc, n.uuid, n);
-      else if (rule.target === 'neume') { const first = firstNoteOf(hit.neume); if (first) put(index.neume, first.uuid, hit.notes[0]); }
-      else put(index.syllable, hit.syllable.uuid, hit.notes[0]);
+      if (rule.target === 'nc') for (const n of hit.notes) put('nc', n.uuid, n);
+      else if (rule.target === 'neume') { const first = firstNoteOf(hit.neume); if (first) put('neume', first.uuid, hit.notes[0]); }
+      else put('syllable', hit.syllable.uuid, hit.notes[0]);
     }
   }
   return index;
@@ -157,8 +245,8 @@ export function setHandAttr(holder: { meiAttrs?: AttrMap; meiNeumeAttrs?: AttrMa
 }
 
 /** Dry run of a rule for the settings page: how many elements it would write to, with a few examples. */
-export function previewRule(root: VM.RootContainer, rule: MeiAnnotationRule, maxSamples = 5): { count: number; samples: string[] } {
-  const hits = matchRule(root, rule);
+export function previewRule(root: VM.RootContainer, rule: MeiAnnotationRule, maxSamples = 5, sigle?: string): { count: number; samples: string[] } {
+  const hits = matchRule(root, rule, sigle);
   const seen = new Set<string>();
   const samples: string[] = [];
   for (const h of hits) {

@@ -806,7 +806,9 @@ function walkLinePart(part: any, parentElement: Element, doc: Document, profile:
 
   } else if (part.kind === LinePartKind.Syllable) {
     const rule = profile.entities.syllable;
-    if (syllableMode === 'never') {
+    // A rule can set the mode and the element name of one syllable (annotation actions `mode` and `element`).
+    const thisSyllableMode = annotations.mode.syllable.get(part.uuid) ?? syllableMode;
+    if (thisSyllableMode === 'never') {
       walkSyllableWithoutElement(part, parentElement, doc, profile);
       return;
     }
@@ -817,7 +819,7 @@ function walkLinePart(part: any, parentElement: Element, doc: Document, profile:
       targetParent = getOrCreateWrapper(targetParent, w, doc);
     }
 
-    const syllable = doc.createElementNS('http://www.music-encoding.org/ns/mei', rule.tag);
+    const syllable = doc.createElementNS('http://www.music-encoding.org/ns/mei', annotations.elementName.syllable.get(part.uuid) ?? rule.tag);
     syllable.setAttribute('xml:id', idPrefix + part.uuid);
     applyAttributes(syllable, rule, { uuid: part.uuid });
     // The type of a syllable that is not a normal one (see MeiSyllableTypeRule).
@@ -1003,15 +1005,18 @@ function walkSyllableNotes(syllable: Syllable, parentElement: Element, doc: Docu
     let unitFirst: Element | null = null;
     let groupNumber = 0;
 
-    if (neumeMode !== 'never') {
+    // A rule can set the mode and the element name of one neume (held by its first note, like its attributes).
+    const firstNoteOfUnit = firstNoteOf(neumeData);
+    const unitNeumeMode = (firstNoteOfUnit && annotations.mode.neume.get(firstNoteOfUnit.uuid)) || neumeMode;
+    if (unitNeumeMode !== 'never') {
       // Resolve wrappers outermost-first
       for (const w of neumeRule.wrappers) {
         targetParent = getOrCreateWrapper(targetParent, w, doc);
       }
-      const neume = doc.createElementNS('http://www.music-encoding.org/ns/mei', neumeRule.tag);
+      const neume = doc.createElementNS('http://www.music-encoding.org/ns/mei', (firstNoteOfUnit && annotations.elementName.neume.get(firstNoteOfUnit.uuid)) || neumeRule.tag);
       applyAttributes(neume, neumeRule, {});
       applyRuleAttributes(neume, patternRule?.neume);
-      const firstNote = firstNoteOf(neumeData);
+      const firstNote = firstNoteOfUnit;
       if (firstNote) applyAnnotationAttrs(neume, mergedAttrs(annotations.neume.get(firstNote.uuid), firstNote.meiNeumeAttrs));
       targetParent.appendChild(neume);
       neumeEl = neume;
@@ -1074,6 +1079,8 @@ function walkSyllableNotes(syllable: Syllable, parentElement: Element, doc: Docu
 
         const noteRule = profile.entities[entityKey];
         if (!noteRule.enabled) continue;
+        // A rule can leave one note out, or write it under another element name (annotation actions `mode` and `element`).
+        if (annotations.mode.nc.get(note.uuid) === 'never') continue;
 
         // Resolve wrappers outermost-first
         let noteTargetParent = groupMode !== 'never' ? groupHost() : targetParent;
@@ -1084,7 +1091,7 @@ function walkSyllableNotes(syllable: Syllable, parentElement: Element, doc: Docu
         // User-defined note flags: may rename the element and add fixed attributes.
         const flagDefs = flagDefsOf(note.flags);
         const flagTag = flagDefs.find(f => f.meiTag)?.meiTag;
-        const nc = doc.createElementNS('http://www.music-encoding.org/ns/mei', flagTag || noteRule.tag);
+        const nc = doc.createElementNS('http://www.music-encoding.org/ns/mei', annotations.elementName.nc.get(note.uuid) || flagTag || noteRule.tag);
         nc.setAttribute('xml:id', idPrefix + note.uuid);
 
         const isConnectionGap = isGroupBreakGap(neumeData.nonSpaced, gIndex, nIndex);
@@ -1169,7 +1176,7 @@ function walkSyllableNotes(syllable: Syllable, parentElement: Element, doc: Docu
     if (neumeEl && neumeEl.childNodes.length === 0 && neumeEl.parentNode) neumeEl.parentNode.removeChild(neumeEl);
     else {
       // A neume of one element, written only with several (premensural: a ligature of one note): the element stands in its place.
-      if (neumeEl && neumeMode === 'several' && neumeEl.children.length === 1) {
+      if (neumeEl && unitNeumeMode === 'several' && neumeEl.children.length === 1) {
         const only = neumeEl.children[0];
         neumeEl.replaceWith(only);
         neumeEl = only;

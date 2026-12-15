@@ -57,6 +57,78 @@ describe('MEI annotations', () => {
     expect(n.meiAttrs).toBeUndefined();
   });
 
+  it('a rule with generic conditions and a value template writes into the MEI', () => {
+    const { root } = build([
+      { text: 'Glo', spaced: [{ nonSpaced: [{ grouped: [note('n1'), note('n2', BaseNote.A)] }] }] },
+      { text: 'ri-a', spaced: [{ nonSpaced: [{ grouped: [note('n3', BaseNote.C)] }] }] }
+    ]);
+    const doc = emit(root, [rule({
+      conditions: [{ field: 'syllable.index', op: 'is', value: '2' }, { field: 'note.pname', op: 'is', value: 'c' }],
+      set: { label: '{syllable.text|slug}-{neume.index}-{note.pname}{note.oct}' }
+    })]);
+    const labelled = Array.from(doc.querySelectorAll('nc[label]'));
+    expect(labelled.length).toBe(1);
+    expect(labelled[0].getAttribute('label')).toBe('ri-a-1-c4');
+  });
+
+  describe('actions of a rule: element name and write mode', () => {
+    /** Two syllables: "Glo" with a neume of two notes and a neume of one note, "ria" with a neume of one note. */
+    const sample = () => {
+      const built = build([
+        { text: 'Glo', spaced: [{ nonSpaced: [{ grouped: [note('n1'), note('n2', BaseNote.A)] }] }, { nonSpaced: [{ grouped: [note('n3', BaseNote.C)] }] }] },
+        { text: 'ria', spaced: [{ nonSpaced: [{ grouped: [note('n4', BaseNote.D)] }] }] }
+      ]);
+      // `emptySyllable(n)` makes n voices; the sample has the first voice only.
+      for (const syl of built.syls) delete syl.additionalMelodies;
+      return built;
+    };
+    const act = (over: Partial<MeiAnnotationRule>) => rule({ set: {}, ...over });
+
+    it('writes a note under another element name', () => {
+      const doc = emit(sample().root, [act({ match: { pitch: '^A4$' }, set: { name: 'virga' }, actions: [{ kind: 'element', name: 'punctum' }] })]);
+      expect(doc.querySelectorAll('punctum').length).toBe(1);
+      expect(doc.querySelector('punctum')!.getAttribute('name')).toBe('virga');
+      expect(doc.querySelectorAll('nc').length).toBe(3);
+    });
+
+    it('leaves a note out', () => {
+      const doc = emit(sample().root, [act({ match: { pitch: '^A4$' }, actions: [{ kind: 'mode', mode: 'never' }] })]);
+      expect(doc.querySelectorAll('nc').length).toBe(3);
+    });
+
+    it('writes a neume without its element, or only when it has several notes', () => {
+      expect(emit(sample().root).querySelectorAll('neume').length).toBe(3);
+      const never = emit(sample().root, [act({ target: 'neume', match: { syllableText: '^ria' }, actions: [{ kind: 'mode', mode: 'never' }] })]);
+      expect(never.querySelectorAll('neume').length).toBe(2);
+      expect(never.querySelectorAll('nc').length).toBe(4);
+      const several = emit(sample().root, [act({ target: 'neume', actions: [{ kind: 'mode', mode: 'several' }] })]);
+      expect(several.querySelectorAll('neume').length).toBe(1);
+      expect(several.querySelector('neume')!.querySelectorAll('nc').length).toBe(2);
+      expect(several.querySelectorAll('nc').length).toBe(4);
+    });
+
+    it('renames a neume and a syllable, and writes a syllable without its element', () => {
+      const doc = emit(sample().root, [
+        act({ target: 'neume', match: { syllableText: '^glo', position: { which: 'first' } }, conditions: [{ field: 'neume.index', op: 'is', value: '2' }], actions: [{ kind: 'element', name: 'group-{neume.index}' }] }),
+        act({ target: 'syllable', conditions: [{ field: 'syllable.index', op: 'is', value: '1' }], actions: [{ kind: 'element', name: 'word' }] }),
+        act({ target: 'syllable', conditions: [{ field: 'syllable.index', op: 'is', value: '2' }], actions: [{ kind: 'mode', mode: 'never' }] })
+      ]);
+      expect(doc.querySelectorAll('group-2').length).toBe(1);
+      expect(doc.querySelectorAll('word').length).toBe(1);
+      expect(doc.querySelectorAll('syllable').length).toBe(0);
+      expect(doc.querySelectorAll('nc').length).toBe(4);
+    });
+
+    it('a rule with no action and no attribute changes nothing, and an action that cannot run is skipped', () => {
+      // The ids of the containers are made anew for every sample; the notes keep theirs.
+      const text = (rules: MeiAnnotationRule[]) =>
+        new XMLSerializer().serializeToString(emit(sample().root, rules)).replace(/(xml:id|corresp|synch)="#?m-[0-9a-f]{8}-[0-9a-f-]{27}[^"]*"/g, '$1="*"');
+      const plain = text([]);
+      expect(text([act({})])).toBe(plain);
+      expect(text([act({ actions: [{ kind: 'element', name: 'a:b' }] })])).toBe(plain);
+    });
+  });
+
   it('a rule on a neume pattern sets attributes on the chosen note only', () => {
     const { root } = twoNotes();
     const doc = emit(root, [rule({
