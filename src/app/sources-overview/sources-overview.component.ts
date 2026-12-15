@@ -39,6 +39,7 @@ import { mergeMetaAnnotations } from '../zip-source-annotations';
 import { documentFromMeta, sourceFromMeta } from '../workspace-import';
 import { downloadBlob } from '../download';
 import { buildEdition } from '../dataset-edition/build';
+import { normalizeVocabulary } from '../dataset-edition/rdf';
 import { GuidoImportResult, parseGuidoDocx } from '../guido/guido-import';
 import { BUILTIN_TEMPLATE_ID, GuidoTemplate, allGuidoTemplates, parseGuidoTemplate } from '../guido/guido-template';
 import { GuidoConflictMode, GuidoPlan, applyGuidoImport, mergeNoteFlags, planGuidoImport } from '../guido/guido-apply';
@@ -130,6 +131,12 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
   editionMei = true;
   editionSvg = true;
   editionRdf = true;
+  /** Namespace of the dataset terms in the RDF; empty means the default. Kept in the browser between visits. */
+  editionVocabulary = localStorage.getItem('monodi_edition_vocabulary') ?? '';
+  get editionVocabularyError(): string {
+    try { normalizeVocabulary(this.editionVocabulary); return ''; } catch (e: any) { return e?.message ?? String(e); }
+  }
+  get editionVocabularyEffective(): string { try { return normalizeVocabulary(this.editionVocabulary); } catch { return ''; } }
   /** Progress of the dataset edition, 0 to 100 (-1: not running). */
   editionProgress = -1;
   allDocuments: any[] = [];
@@ -1504,6 +1511,8 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
   async generateDatasetEdition() {
     const abort = new AbortController();
     try {
+      if (this.editionRdf && this.editionVocabularyError) { this.statusLine.error(this.editionVocabularyError); return; }
+      localStorage.setItem('monodi_edition_vocabulary', this.editionVocabulary.trim());
       this.editionProgress = 0;
       this.exportStatusMessage = 'Reading the workspace…';
       const settings: any = (await localforage.getItem<any>('monodi_settings')) ?? {};
@@ -1512,7 +1521,7 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
         sources: sources as any[], documents: this.selectedDocsForExport,
         notes: (d: any) => NotesStore.get(d.id),
       }, {
-        mei: this.editionMei, svg: this.editionSvg, rdf: this.editionRdf, publication: settings.publication, svgSettings: settings, signal: abort.signal,
+        mei: this.editionMei, svg: this.editionSvg, rdf: this.editionRdf, vocabulary: this.editionVocabulary, publication: settings.publication, svgSettings: settings, signal: abort.signal,
         onProgress: p => {
           this.editionProgress = p.total ? Math.round(100 * p.done / p.total) : 0;
           this.exportStatusMessage = p.phase === 'chants' ? `Chant ${p.done} of ${p.total}: ${p.message}` : p.message;

@@ -20,7 +20,7 @@ import {
   CHANT_EXTRA_ORDER, chantExtra, chantRows, chantSummary, chantText, clean, csv, dateSortKey, INDEX_COLUMNS, joinNonEmpty, Meta, pitchLetters, sourceField,
   sourceRows, uniqueNames, VOLPIANO_COLUMNS, volpianoRow, Melody
 } from './dataset-data';
-import { buildRdf, RdfChant, RdfSource, toJsonLd, toTurtle } from './rdf';
+import { buildRdf, normalizeVocabulary, RdfChant, RdfSource, toJsonLd, toTurtle } from './rdf';
 import { ChantEntry, FONT_FILES, FONT_LICENCE, chantPage, css, folioKey, indexPages, partPage, SORTS, SiteSource, sourcePage, volpianoPage } from './site-pages';
 import { SvgPool } from './svg-pool';
 import { ZipWriter } from './zip-writer';
@@ -46,6 +46,8 @@ export interface EditionOptions {
   now?: Date;
   /** What to write. All default to true. */
   mei?: boolean; svg?: boolean; rdf?: boolean; pages?: boolean;
+  /** Namespace of the dataset terms in the RDF (`ds:siglum` …), an absolute address; default `DATASET_VOCABULARY`. Checked by `normalizeVocabulary`. */
+  vocabulary?: string;
   /** Licence for this run; default the licence of the mapping. */
   licenseUri?: string; licenseLabel?: string;
   /** Print settings for the pictures (colour, scale …); default the print-edition defaults. */
@@ -95,6 +97,7 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   const project = { ...mapping.project, ...(o.licenseUri !== undefined ? { licenseUri: o.licenseUri, licenseLabel: o.licenseLabel ?? o.licenseUri } : {}) };
   const name = `${(mapping.project.seriesTitle || 'dataset').toLowerCase().replace(/\s+/g, '-')}-${version}`;
   const status = project.licenseUri ? 'candidate' : 'draft';
+  const vocabulary = normalizeVocabulary(o.vocabulary); // before any work starts, so a wrong address fails at once
   const want = { mei: o.mei !== false, svg: o.svg !== false, rdf: o.rdf !== false, pages: o.pages !== false };
   const progress = (phase: string, done: number, total: number, message = '') => o.onProgress?.({ phase, done, total, message });
   const aborted = () => { if (o.signal?.aborted) throw new DOMException('The export was cancelled.', 'AbortError'); };
@@ -285,8 +288,8 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   if (want.rdf) {
     const graph = buildRdf({ name, version, date, licenseUri: project.licenseUri, publisher: project.publisher, textLanguage: project.defaultTextLanguage,
       documentBaseUri: project.documentBaseUri, sources: rdfSources, chants: rdfChants });
-    zip.write('rdf/dataset.ttl', toTurtle(graph));
-    zip.write('rdf/dataset.jsonld', toJsonLd(graph));
+    zip.write('rdf/dataset.ttl', toTurtle(graph, '../', vocabulary));
+    zip.write('rdf/dataset.jsonld', toJsonLd(graph, '../', vocabulary));
   }
   zip.write('docs/mapping/metadata-mapping.json', json(mapping));
   zip.write('docs/CONTRIBUTORS.md', contributorsMd(mapping, version));
@@ -301,7 +304,7 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
   const seconds = (performance.now() - t0) / 1000;
   zip.write('dataset.json', json({ layout_version: 1, name, version, created: now.toISOString(), profile_level: level, status, counts: { sources: sources.length, documents: total - stats.noNotes },
     site: want.pages ? { pages: stats.pages, chants_with_svg: stats.svg, chants_without_svg: stats.svgMissing, picture_engine: want.svg ? 'monodi-zero (web workers)' : 'none' } : null,
-    tools: { name: TOOL_NAME, version: TOOL_VERSION, mapping_spec_version: mapping.specVersion }, not_generated: notGenerated, licence: project.licenseUri || null, licence_confirmed: false }));
+    tools: { name: TOOL_NAME, version: TOOL_VERSION, mapping_spec_version: mapping.specVersion }, not_generated: notGenerated, licence: project.licenseUri || null, licence_confirmed: false, ...(want.rdf ? { rdf_vocabulary: vocabulary } : {}) }));
   const sums = await zip.checksums();
   progress('zip', 0, 1, 'compressing');
   const blob = await finishWith(zip, sums);

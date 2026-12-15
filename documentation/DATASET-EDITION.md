@@ -43,9 +43,9 @@ Paths are relative to the single top folder of the ZIP (`corpus-monodicum-<date>
 
 Vocabulary: schema.org (`Dataset`, `Manuscript`, `MusicComposition`, `MediaObject`), Dublin Core terms, DCAT, plus
 dataset terms (siglum, library, shelfmark, volpiano, pitches, folio, genre, …) in the namespace
-`https://monodi.app/ns/dataset#` (`DATASET_VOCABULARY` in `rdf.ts`; decided 2026-12-15 by the project owner), each defined with a label and a comment at the end
+`https://monodi.app/ns/dataset#` (default `DATASET_VOCABULARY` in `rdf.ts`, decided 2026-12-15 by the project owner; the export dialog has a field to choose another one), each defined with a label and a comment at the end
 of the Turtle file. IRIs are relative to the file (`../sources/<id>/`), so the graph works wherever the ZIP is unpacked.
-No w3id or other persistent-identifier-service IRI is minted. Chants carry `schema:sameAs` with the document address
+The namespace chosen for a run is checked by `normalizeVocabulary()` (an absolute http or https address; a `#` is added when the address ends in neither `#` nor `/`; empty input gives the default), used for the `ds:` prefix in both files, and recorded as `rdf_vocabulary` in `dataset.json`. The dialog remembers the last value in the browser. No w3id or other persistent-identifier-service IRI is minted. Chants carry `schema:sameAs` with the document address
 `https://corpus-monodicum.de/d/<uuid>`.
 
 ## Removed with the earlier generator
@@ -83,7 +83,7 @@ Development build, 8 cores, 3,000 chants, state 2026-12-15 (production build not
 | Check | Command | Result, 2026-12-15 |
 |---|---|---|
 | Pages equal the Python pages | `CM_HUB=<CM-hub checkout> CM_HUB_PYTHON=<python> node scripts/dataset-edition-parity.mjs` | 11 of 11 identical |
-| ZIP container (70,000 files, ZIP64 records) | `npm run test:dataset-edition` | readable by `unzip -t` and Python `zipfile` |
+| ZIP container (70,000 files, ZIP64 records); RDF namespace choice (default and custom, Turtle ≡ JSON-LD; needs Python with rdflib, `PYTHON=<interpreter>`) | `npm run test:dataset-edition` | readable by `unzip -t` and Python `zipfile`; both namespaces give isomorphic graphs |
 | Generated ZIP (checksums, XML well-formedness, Turtle ≡ JSON-LD, Volpiano vs CM-hub) | run the generator in the app; check the ZIP with a script that reads `checksums.sha256` and parses the files | 0 mismatches, 0 malformed files, graphs isomorphic, 0 Volpiano differences (3,000 chants) |
 
 ## Open

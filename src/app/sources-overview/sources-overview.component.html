@@ -555,6 +555,18 @@
                   <div class="form-check"><input class="form-check-input" type="checkbox" id="editionMei" [(ngModel)]="editionMei"><label class="form-check-label text-dark ms-1" for="editionMei">MEI files</label></div>
                   <div class="form-check"><input class="form-check-input" type="checkbox" id="editionRdf" [(ngModel)]="editionRdf"><label class="form-check-label text-dark ms-1" for="editionRdf">RDF (Turtle and JSON-LD)</label></div>
               </div>
+              @if (editionRdf) {
+                <div class="mt-3">
+                  <label class="form-label text-dark small mb-1" for="editionVocabulary">Namespace of the dataset terms in the RDF (optional)</label>
+                  <input type="text" class="form-control form-control-sm" id="editionVocabulary" [(ngModel)]="editionVocabulary" [class.is-invalid]="editionVocabularyError"
+                         placeholder="https://monodi.app/ns/dataset#" spellcheck="false" autocomplete="off">
+                  @if (editionVocabularyError) {
+                    <div class="invalid-feedback d-block">{{ editionVocabularyError }}</div>
+                  } @else {
+                    <div class="form-text">Used for terms such as <code>ds:siglum</code>: <code>{{ editionVocabularyEffective }}siglum</code>. Leave empty for the default.</div>
+                  }
+                </div>
+              }
             </div>
           }
           <!-- Loading Spinner -->
@@ -574,7 +586,7 @@
         </div>
         <div class="modal-footer border-top bg-white px-4 py-3 d-flex justify-content-between">
           <button type="button" class="btn btn-secondary px-4 fw-medium" (click)="closeExportDialog()" [disabled]="isExporting">Cancel</button>
-          <button type="button" class="btn btn-primary px-4 fw-medium" (click)="runExport()" [disabled]="isExporting || !hasSelectedItems">
+          <button type="button" class="btn btn-primary px-4 fw-medium" (click)="runExport()" [disabled]="isExporting || !hasSelectedItems || (exportMode === 'html' && editionRdf && !!editionVocabularyError)">
             @if (isExporting) {
               <span class="spinner-border spinner-border-sm me-2"></span>
             }

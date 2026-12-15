@@ -17,15 +17,31 @@
 
 /**
  * Namespace of the terms that no common vocabulary has (`ds:siglum`, `ds:volpiano` …). It must be absolute: a relative namespace does not work in JSON-LD.
- * Decision (2026-12-15, project owner): the namespace stays under monodi.app, the address of Monodi-Zero. No page is served there, so the terms are
- * defined inside `rdf/dataset.ttl`. Whoever publishes a dataset can replace it by a namespace of their own (the constant is the only place).
+ * Decision (2026-12-15, project owner): the default stays under monodi.app, the address of Monodi-Zero; the export dialog lets a person choose another one (`normalizeVocabulary`, `EditionOptions.vocabulary`). No page is served there, so the terms are
+ * defined inside `rdf/dataset.ttl`. The constant is only the default.
  */
 export const DATASET_VOCABULARY = 'https://monodi.app/ns/dataset#';
 
-export const PREFIXES: Record<string, string> = {
+const FIXED_PREFIXES: Record<string, string> = {
   schema: 'https://schema.org/', dcterms: 'http://purl.org/dc/terms/', dcat: 'http://www.w3.org/ns/dcat#', rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-  rdfs: 'http://www.w3.org/2000/01/rdf-schema#', xsd: 'http://www.w3.org/2001/XMLSchema#', ds: DATASET_VOCABULARY,
+  rdfs: 'http://www.w3.org/2000/01/rdf-schema#', xsd: 'http://www.w3.org/2001/XMLSchema#',
 };
+
+/** All prefixes of a file; `ds:` is the namespace chosen for the dataset terms (default `DATASET_VOCABULARY`). */
+export function prefixesOf(vocabulary: string = DATASET_VOCABULARY): Record<string, string> { return { ...FIXED_PREFIXES, ds: vocabulary }; }
+
+/**
+ * Checks a namespace typed by a person: an absolute http(s) address without spaces or characters that are not allowed in an IRI. An address that ends in
+ * neither `#` nor `/` gets a `#` (so `https://example.org/ns/dataset` gives `https://example.org/ns/dataset#`). Empty input gives the default.
+ * Throws an `Error` whose message says what is wrong.
+ */
+export function normalizeVocabulary(input: string | null | undefined): string {
+  const v = (input ?? '').trim();
+  if (!v) return DATASET_VOCABULARY;
+  if (!/^https?:\/\/[^\s<>"{}|^`\\]+$/i.test(v)) throw new Error('The namespace must be an absolute address that starts with http:// or https:// and has no spaces or characters like < > " { } | ^ ` \\.');
+  if (/^https?:\/\/[^/#]*$/i.test(v) && !v.endsWith('/')) return v + '/';
+  return /[#/]$/.test(v) ? v : v + '#';
+}
 
 export type Term = { iri: string } | { lit: string; lang?: string; dt?: string };
 export interface Triple { s: string; p: string; o: Term }
@@ -50,7 +66,7 @@ export function iriOf(path: string): string {
 }
 
 const absolute = (s: string) => /^[a-z][a-z0-9+.-]*:/i.test(s) && !isCurie(s);
-function isCurie(s: string): boolean { const i = s.indexOf(':'); return i > 0 && Object.prototype.hasOwnProperty.call(PREFIXES, s.slice(0, i)); }
+function isCurie(s: string): boolean { const i = s.indexOf(':'); return i > 0 && Object.prototype.hasOwnProperty.call(FIXED_PREFIXES, s.slice(0, i)) || s.startsWith('ds:'); }
 
 /** An IRI of the graph is a curie (`ds:folio`), an absolute IRI, or a path from the dataset root; the last gets the way up from the file (`../`). */
 const ROOT = '@root';
@@ -65,8 +81,8 @@ function ttlLiteral(t: { lit: string; lang?: string; dt?: string }): string {
 }
 
 /** Turtle: one block per subject, predicates in the order they were added, `a` for `rdf:type`. `up`: the way from the file to the dataset root. */
-export function toTurtle(g: Graph, up = '../'): string {
-  const out: string[] = [...Object.entries(PREFIXES).map(([k, v]) => `@prefix ${k}: <${v}> .`), ''];
+export function toTurtle(g: Graph, up = '../', vocabulary: string = DATASET_VOCABULARY): string {
+  const out: string[] = [...Object.entries(prefixesOf(vocabulary)).map(([k, v]) => `@prefix ${k}: <${v}> .`), ''];
   const bySubject = new Map<string, Triple[]>();
   for (const t of g.triples) { const l = bySubject.get(t.s); if (l) l.push(t); else bySubject.set(t.s, [t]); }
   for (const [s, ts] of bySubject) {
@@ -79,7 +95,7 @@ export function toTurtle(g: Graph, up = '../'): string {
 }
 
 /** JSON-LD in the expanded-by-prefix form: an inline context (no remote context), `@graph` with one node per subject. */
-export function toJsonLd(g: Graph, up = '../'): string {
+export function toJsonLd(g: Graph, up = '../', vocabulary: string = DATASET_VOCABULARY): string {
   const expand = (p: string) => p === 'rdf:type' ? '@type' : p;
   const bySubject = new Map<string, Record<string, unknown>>();
   for (const t of g.triples) {
@@ -92,7 +108,7 @@ export function toJsonLd(g: Graph, up = '../'): string {
     const had = node[key];
     node[key] = had === undefined ? value : Array.isArray(had) ? [...had, value] : [had, value];
   }
-  const context = { ...PREFIXES };
+  const context = prefixesOf(vocabulary);
   return JSON.stringify({ '@context': context, '@graph': [...bySubject.values()] }, null, 2) + '\n';
 }
 

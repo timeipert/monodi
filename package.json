@@ -8,7 +8,7 @@
     "test": "ng test",
     "test:ci": "ng test --watch=false --browsers=ChromeHeadless",
     "test:pdf": "node scripts/pdf-e2e.mjs",
-    "test:dataset-edition": "node scripts/dataset-edition-zip-smoke.mjs",
+    "test:dataset-edition": "node scripts/dataset-edition-zip-smoke.mjs && node scripts/dataset-edition-rdf-smoke.mjs",
     "test:smoke": "node scripts/smoke-e2e.mjs",
     "test:layout": "node scripts/layout-e2e.mjs",
     "test:cover": "node scripts/cover-e2e.mjs && node scripts/volume-rules-e2e.mjs && node scripts/arrange-e2e.mjs",
