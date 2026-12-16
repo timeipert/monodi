@@ -40,9 +40,9 @@ export function drawLand(canvas: HTMLCanvasElement | undefined, view: MapView, p
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, view.width, view.height);
-  ctx.fillStyle = '#eceae1';
+  ctx.fillStyle = '#ffffff';
   ctx.lineWidth = 0.7;
-  ctx.strokeStyle = 'rgba(120,120,120,0.12)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.05)';
   for (let lat = 30; lat <= 70; lat += 5) {
     const a = project(view, lat, view.lon - 90);
     const b = project(view, lat, view.lon + 90);
@@ -53,7 +53,7 @@ export function drawLand(canvas: HTMLCanvasElement | undefined, view: MapView, p
     const b = project(view, 25, lon);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
-  ctx.strokeStyle = '#b7b3a3';
+  ctx.strokeStyle = '#a8a8a8';
   for (const poly of polygons) {
     ctx.beginPath();
     for (const ring of poly) {

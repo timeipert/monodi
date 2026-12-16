@@ -21,12 +21,12 @@ const CONTEXT_KM = 300;
   `,
   styles: [`
     :host { display: block; }
-    .box { position: relative; height: 180px; border: 1px solid var(--color-border); border-radius: 6px; overflow: hidden; background: #dfe9f2; }
+    .box { position: relative; height: 180px; border: 1px solid var(--color-border); overflow: hidden; background: #f0f0f0; }
     canvas, svg { position: absolute; left: 0; top: 0; }
-    .halo { fill: #1f6feb; fill-opacity: 0.14; stroke: #1f6feb; stroke-opacity: 0.4; }
-    .area { fill: #1f6feb; fill-opacity: 0.16; stroke: #1f6feb; stroke-width: 1.4; stroke-linejoin: round; }
-    .dot { fill: #1f6feb; stroke: #fff; stroke-width: 1.4; }
-    .dot.hollow { fill: #fff; stroke: #1f6feb; }
+    .halo { fill: #111; fill-opacity: 0.08; stroke: #111; stroke-opacity: 0.3; }
+    .area { fill: #111; fill-opacity: 0.08; stroke: #111; stroke-width: 1; stroke-linejoin: round; }
+    .dot { fill: #111; stroke: #fff; stroke-width: 1.4; }
+    .dot.hollow { fill: #fff; stroke: #111; }
   `],
 })
 export class PlaceMiniMapComponent implements AfterViewInit, OnChanges, OnDestroy {

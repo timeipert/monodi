@@ -1,20 +1,29 @@
-/* Place-and-date lab. Colours are local variables so that the experiment does not touch the theme. */
-:host { display: block; --lab-place: #1f6feb; --lab-sel: #d9480f; --lab-filter: #7048e8; --lab-line: var(--color-border); --lab-ink: var(--color-text); }
+/* Place-and-date lab. Black, white and greys with square corners, like the rest of the app: a shape is round only
+   where it means a point or a handle, and colour is used only for errors. */
+:host { display: block; --lab-place: #111; --lab-sel: #111; --lab-filter: #111; --lab-line: var(--color-border); --lab-ink: var(--color-text); --radius-sm: 0; --radius-md: 0; --radius-lg: 0; --bs-border-radius: 0; --bs-border-radius-sm: 0; --bs-border-radius-lg: 0; --bs-border-radius-pill: 0; }
 
 .lab { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 16px; color: var(--lab-ink); }
 .lab-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .lab-counts { font-size: 0.85rem; }
-.lab-filterbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border: 1px dashed var(--lab-line); border-radius: 6px; font-size: 0.88rem; }
-.lab-filterbar.active { border: 1px solid var(--lab-filter); background: rgba(112, 72, 232, 0.06); }
+.lab-filterbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border: 1px solid var(--lab-line); font-size: 0.88rem; }
+.lab-filterbar.active { border-color: var(--lab-filter); }
 
-.lab-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr); grid-template-rows: minmax(380px, 54vh) auto; gap: 10px; }
-@media (max-width: 1000px) { .lab-grid { grid-template-columns: 1fr; grid-template-rows: auto; } .lab-map-panel { height: 55vh; } }
-.lab-panel { border: 1px solid var(--lab-line); border-radius: 8px; background: #fff; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.lab-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) 12px var(--list-w, minmax(340px, 1fr)); grid-template-rows: var(--row-h, minmax(380px, 54vh)) 12px auto 12px; }
+.h-row, .h-time { grid-column: 1 / -1; }
+.lab-grid.only-map .lab-map-panel, .lab-grid.only-list .lab-side { grid-column: 1 / -1; }
+.lab-grid.only-map .lab-side, .lab-grid.only-map .h-list, .lab-grid.only-list .lab-map-panel, .lab-grid.only-list .h-list { display: none; }
+@media (max-width: 1000px) {
+  .lab-grid { grid-template-columns: 1fr; grid-template-rows: auto; }
+  .h-list { display: none; }
+  .lab-map-panel { height: var(--row-h, 55vh); }
+  .lab-side { max-height: var(--row-h, 70vh); }
+}
+.lab-panel { border: 1px solid var(--lab-line); background: #fff; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .lab-time-panel { grid-column: 1 / -1; }
 
 /* tools */
-.lab-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--lab-line); background: var(--color-surface-muted); }
-.lab-tools button { border: 1px solid var(--lab-line); background: #fff; border-radius: var(--radius-md); padding: 3px 9px; font-size: 0.85rem; cursor: pointer; }
+.lab-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--lab-line); }
+.lab-tools button { border: 1px solid var(--lab-line); background: #fff; padding: 3px 9px; font-size: 0.85rem; cursor: pointer; }
 .lab-tools button:hover:not(:disabled) { background: var(--color-primary-light); }
 .lab-tools button.on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
 .lab-tools button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -23,13 +32,13 @@
 .blur-ctl input { width: 90px; }
 
 /* map */
-.lab-map { position: relative; flex: 1; min-height: 0; background: #dfe9f2; overflow: hidden; touch-action: none; cursor: grab; }
+.lab-map { position: relative; flex: 1; min-height: 0; background: #f0f0f0; overflow: hidden; touch-action: none; cursor: grab; }
 .lab-map.drawing { cursor: crosshair; }
 .lab-land, .lab-overlay { position: absolute; left: 0; top: 0; }
 .lab-overlay { user-select: none; }
-.lab-hint { position: absolute; left: 10px; bottom: 26px; background: #fff7e0; border: 1px solid #f0d58c; padding: 4px 10px; border-radius: 5px; font-size: 0.85rem; }
-.lab-attrib { position: absolute; right: 6px; bottom: 3px; font-size: 0.68rem; color: var(--color-text-muted); background: rgba(255,255,255,0.7); padding: 0 4px; border-radius: 3px; }
-.lab-filter-circle { fill: rgba(112, 72, 232, 0.08); stroke: var(--lab-filter); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+.lab-hint { position: absolute; left: 10px; bottom: 26px; background: #fff; border: 1px solid #111; padding: 4px 10px; font-size: 0.85rem; }
+.lab-attrib { position: absolute; right: 6px; bottom: 3px; font-size: 0.68rem; color: var(--color-text-muted); background: #fff; padding: 0 4px; }
+.lab-filter-circle { fill: rgba(0, 0, 0, 0.04); stroke: var(--lab-filter); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
 
 .mark .halo, .mark .ring { pointer-events: none; }
 /* the outline of a circle shows only for the mark under the pointer and the selected one */
@@ -41,11 +50,11 @@
 .mark.dim { opacity: 0.18; }
 .mark.blur-only { opacity: 0.55; }
 .mark .dot.hollow { fill: #fff; stroke: var(--lab-place); stroke-width: 1.4 !important; }
-.mark.sel .dot { fill: var(--lab-sel); }
-.mark.sel .dot.hollow { fill: #fff; stroke: var(--lab-sel); }
+.mark.sel .dot { fill: #fff; stroke: var(--lab-sel); stroke-width: 4 !important; }
+.mark.sel .dot.hollow { fill: #fff; stroke: var(--lab-sel); stroke-width: 4 !important; }
 .mark.sel .ring { stroke: var(--lab-sel); stroke-opacity: 0.9; stroke-width: 1.5; }
 .handle { fill: #fff; stroke: var(--lab-sel); stroke-width: 2; cursor: grab; }
-.handle.core { stroke: var(--lab-place); }
+.handle.core { fill: var(--lab-place); }
 
 /* side: editor and table */
 .lab-side { overflow: auto; }
@@ -63,32 +72,32 @@
 .lab-table th { position: sticky; top: 0; background: var(--color-surface-muted); text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--lab-line); font-weight: 600; z-index: 1; }
 .lab-table td { padding: 4px 8px; border-bottom: 1px solid #eceef1; vertical-align: top; }
 .lab-table tr { cursor: pointer; }
-.lab-table tr:hover td { background: #f3f6fd; }
-.lab-table tr.sel td { background: #fff1e6; }
+.lab-table tr:hover td { background: #f5f5f5; }
+.lab-table tr.sel td { background: #e8e8e8; }
 .lab-table tr.dim td { opacity: 0.6; }
 .lab-table .sig { font-weight: 600; white-space: nowrap; }
-.lab-table .txt { color: #3b424d; }
-.lab-table .read { color: var(--lab-place); font-size: 0.78rem; }
-.lab-table .read.stored { color: #2b8a3e; }
-.lab-table .read.low { color: #b26a00; }
-.lab-table .read.none { color: #a0a6af; font-style: italic; }
-.lab-table .cert { font-size: 0.68rem; border: 1px solid currentColor; border-radius: 8px; padding: 0 5px; margin-left: 3px; }
+.lab-table .txt { color: var(--color-text); }
+.lab-table .read { color: var(--color-text-muted); font-size: 0.78rem; }
+.lab-table .read.stored { color: var(--color-text); font-weight: 600; }
+.lab-table .read.low { font-style: italic; }
+.lab-table .read.none { color: var(--color-text-light); font-style: italic; }
+.lab-table .cert { font-size: 0.68rem; color: var(--color-text-light); margin-left: 6px; }
 .lab-table .act { width: 1%; white-space: nowrap; }
 .dot-pending { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lab-place); margin-left: 5px; }
 
 /* time */
-.lab-time-title { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--lab-line); background: var(--color-surface-muted); }
-.lab-time { overflow-x: hidden; overflow-y: auto; max-height: 300px; }
+.lab-time-title { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--lab-line); }
+.lab-time { overflow-x: hidden; overflow-y: auto; height: var(--time-h, auto); max-height: var(--time-h, 300px); }
 .lab-time-svg { display: block; user-select: none; touch-action: none; }
 .tl-hit { fill: transparent; cursor: crosshair; }
-.tl-window { fill: rgba(112, 72, 232, 0.12); stroke: var(--lab-filter); stroke-width: 1; pointer-events: none; }
-.tl-tick { stroke: #e3e6ea; pointer-events: none; }
-.tl-tick.major { stroke: #cdd2d9; }
-.tl-label { font-size: 10px; fill: #7a828e; pointer-events: none; }
-.tl-label.major { fill: #3b424d; font-weight: 600; }
-.tl-bar { fill: #9db8e6; pointer-events: none; }
-.tl-row .core { fill: var(--lab-place); cursor: pointer; }
-.tl-row .outer { stroke: var(--lab-place); stroke-opacity: 0.45; stroke-width: 1.5; cursor: pointer; }
+.tl-window { fill: rgba(0, 0, 0, 0.06); stroke: var(--lab-filter); stroke-width: 1; pointer-events: none; }
+.tl-tick { stroke: #eee; pointer-events: none; }
+.tl-tick.major { stroke: #d4d4d4; }
+.tl-label { font-size: 10px; fill: var(--color-text-muted); pointer-events: none; }
+.tl-label.major { fill: var(--color-text); font-weight: 600; }
+.tl-bar { fill: #d4d4d4; pointer-events: none; }
+.tl-row .core { fill: #777; cursor: pointer; }
+.tl-row .outer { stroke: #777; stroke-opacity: 0.55; stroke-width: 1.5; cursor: pointer; }
 .tl-row .outer.open-left { stroke-dasharray: 2 3; }
 .tl-row .outer.open-right { stroke-dasharray: 2 3; }
 .tl-row.low .core { fill-opacity: 0.55; }
@@ -99,17 +108,17 @@
 .tl-handles .handle { cursor: ew-resize; }
 
 /* areas: a known extent with a sharp edge */
-.mark .area { fill: var(--lab-place); fill-opacity: 0.16; stroke: var(--lab-place); stroke-width: 1.6; stroke-linejoin: round; pointer-events: none; }
-.mark.sel .area { fill: var(--lab-sel); fill-opacity: 0.14; stroke: var(--lab-sel); }
+.mark .area { fill: var(--lab-place); fill-opacity: 0.07; stroke: var(--lab-place); stroke-width: 1; stroke-linejoin: round; pointer-events: none; }
+.mark.sel .area { fill: var(--lab-sel); fill-opacity: 0.12; stroke: var(--lab-sel); stroke-width: 2.4; }
 .mark.dim .area { stroke-width: 1; }
 .draft-line { fill: none; stroke: var(--lab-sel); stroke-width: 1.6; stroke-dasharray: 5 3; pointer-events: none; }
 .draft-dot { fill: #fff; stroke: var(--lab-sel); stroke-width: 2; pointer-events: none; }
 .draft-dot.first { fill: var(--lab-sel); }
 .handle.vertex { stroke: var(--lab-sel); }
-.handle.mid { fill: #ffe8d9; stroke: var(--lab-sel); stroke-width: 1.2; opacity: 0.8; }
-.lab-library { border: 1px solid var(--lab-line); border-radius: 8px; padding: 8px 10px; background: var(--color-surface); font-size: 0.85rem; }
+.handle.mid { fill: #fff; stroke: var(--lab-sel); stroke-width: 1.2; opacity: 0.7; }
+.lab-library { border: 1px solid var(--lab-line); padding: 8px 10px; background: var(--color-surface); font-size: 0.85rem; }
 .lib-table { margin-top: 6px; }
-.lab-table .read.newer { color: #b26a00; font-style: italic; }
+.lab-table .read.newer { color: var(--color-text); font-style: italic; }
 
 .lib-packs { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .lib-pack { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 0.85rem; cursor: pointer; }
@@ -117,7 +126,7 @@
 .lib-search { margin: 6px 0; max-width: 28rem; }
 
 /* a quiet note, not a badge: the view is experimental, but that is no reason to shout it */
-.lab-exp { font-size: 0.66rem; font-style: italic; letter-spacing: 0.02em; color: #9aa0a8; cursor: help; }
+.lab-exp { font-size: 0.66rem; font-style: italic; letter-spacing: 0.02em; color: var(--color-text-light); cursor: help; }
 
 /* editor: one text field each for place and date, the rest under "Details"; the look of the app's forms */
 .lab-editor { padding: 12px 14px; font-family: var(--serif); }
@@ -147,3 +156,4 @@
 .wd-list a { font-size: 0.72rem; color: var(--color-text-muted); }
 .wd-list button strong { margin-right: 6px; }
 .mark .area.again { fill: none; }
+code { color: inherit; }

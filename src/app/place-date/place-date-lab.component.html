@@ -1,5 +1,17 @@
 <div class="lab" data-testid="lab">
   <div class="lab-bar">
+    <span class="btn-group btn-group-sm" role="group" aria-label="Show">
+      <button type="button" class="btn" [class.btn-primary]="show === 'places'" [class.btn-outline-primary]="show !== 'places'" (click)="showView('places')" data-testid="show-places">Places and dates</button>
+      <button type="button" class="btn" [class.btn-primary]="show === 'signs'" [class.btn-outline-primary]="show !== 'signs'" (click)="showView('signs')" data-testid="show-signs"
+        title="Sign snippets of the notation documentations on the map and on the time axis">Signs</button>
+    </span>
+    @if (show === 'places') {
+      <span class="btn-group btn-group-sm" role="group" aria-label="Panes">
+        <button type="button" class="btn btn-outline-secondary" [class.active]="!layout.panes || layout.panes === 'both'" (click)="setLayout({ panes: undefined })" data-testid="panes-both" title="Map and source list"><i class="bi bi-layout-split"></i></button>
+        <button type="button" class="btn btn-outline-secondary" [class.active]="layout.panes === 'map'" (click)="setLayout({ panes: 'map' })" data-testid="panes-map" title="Map over the whole width"><i class="bi bi-map"></i></button>
+        <button type="button" class="btn btn-outline-secondary" [class.active]="layout.panes === 'list'" (click)="setLayout({ panes: 'list' })" data-testid="panes-list" title="Source list over the whole width"><i class="bi bi-list-ul"></i></button>
+      </span>
+    }
     <span class="lab-counts text-muted" data-testid="lab-counts">
       {{ readCounts.places }} of {{ readCounts.total }} places and {{ readCounts.dates }} of {{ readCounts.total }} dates understood
     </span>
@@ -64,7 +76,7 @@
                 <td>{{ d.polygon.length }}</td>
                 <td class="act">
                   <button type="button" class="btn btn-sm btn-outline-primary py-0" [disabled]="!selectedId" (click)="useRegion(d)" title="Set this outline as the place of the selected source">Use for selected</button>
-                  @if (!d.pack) { <button type="button" class="btn btn-sm btn-link text-danger py-0" (click)="deleteRegion(d.id)">Delete</button> }
+                  @if (!d.pack) { <button type="button" class="btn btn-sm btn-link py-0" (click)="deleteRegion(d.id)">Delete</button> }
                 </td>
               </tr>
             }
@@ -96,9 +108,14 @@
     }
   </div>
 
-  <div class="lab-grid">
+  @if (show === 'signs' && !loading) {
+    <app-signs-view [sources]="signSources" [rows]="filteredRows"></app-signs-view>
+  }
+
+  <div class="lab-grid" #grid [class.d-none]="show !== 'places'" [class.only-map]="layout.panes === 'map'" [class.only-list]="layout.panes === 'list'"
+    [style.--row-h]="layout.rowH ? layout.rowH + 'px' : null" [style.--list-w]="layout.listW ? layout.listW + 'px' : null" [style.--time-h]="layout.timeH ? layout.timeH + 'px' : null">
     <!-- ------------------------------------------------------------ map -->
-    <section class="lab-panel lab-map-panel">
+    <section class="lab-panel lab-map-panel" #mapPanel>
       <div class="lab-tools" role="toolbar" aria-label="Map tools">
         <button type="button" [class.on]="tool === 'pan'" (click)="setTool('pan')" data-testid="tool-pan" title="Move and zoom the map (wheel). Click a mark to select its source."><i class="bi bi-hand-index"></i> Move</button>
         <button type="button" [class.on]="tool === 'filter'" (click)="setTool('filter')" data-testid="tool-filter" title="Drag from a centre outward: only sources in this circle are listed"><i class="bi bi-bullseye"></i> Filter circle</button>
@@ -133,9 +150,9 @@
               @if (m.kind === 'region' || (m.kind === 'point' && m.rOuter > 6)) {
                 @if (m.halo) {
                   <radialGradient [attr.id]="fillId + $index" cx="50%" cy="50%" r="50%">
-                    <stop offset="0" stop-color="#1f6feb" [attr.stop-opacity]="m.peak" />
-                    <stop [attr.offset]="m.coreFrac" stop-color="#1f6feb" [attr.stop-opacity]="m.peak" />
-                    <stop offset="1" stop-color="#1f6feb" stop-opacity="0" />
+                    <stop offset="0" stop-color="#000" [attr.stop-opacity]="m.peak * 0.6" />
+                    <stop [attr.offset]="m.coreFrac" stop-color="#000" [attr.stop-opacity]="m.peak * 0.6" />
+                    <stop offset="1" stop-color="#000" stop-opacity="0" />
                   </radialGradient>
                   <circle class="halo" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" [attr.fill]="'url(#' + fillId + $index + ')'" />
                 }
@@ -178,7 +195,10 @@
     </section>
 
     <!-- ------------------------------------------------------------ table and editor -->
-    <section class="lab-panel lab-side">
+    <app-size-handle class="h-list" axis="x" aria-label="Width of the source list" data-testid="size-list"
+      (sizeStart)="startSize(side, 'width')" (sizeBy)="sizeList($event, grid)" (sizeReset)="setLayout({ listW: undefined })"></app-size-handle>
+
+    <section class="lab-panel lab-side" #side>
       @if (selected; as r) {
         <div class="lab-editor" data-testid="lab-editor">
           <div class="ed-head">
@@ -262,7 +282,7 @@
                 </div>
               }
               <div class="ed-std"><span>Geo URI</span> <code>geo:{{ p.lat | number: '1.3-4' }},{{ p.lon | number: '1.3-4' }};u={{ p.outerKm * 1000 | number: '1.0-0' }}</code></div>
-              <button type="button" class="btn btn-link btn-sm text-danger p-0" (click)="clearPlace()">Remove place</button>
+              <button type="button" class="btn btn-link btn-sm p-0" (click)="clearPlace()">Remove place</button>
             </details>
           }
 
@@ -312,7 +332,7 @@
               </div>
               <div class="ed-std"><span>EDTF</span> <code data-testid="date-edtf">{{ edtf }}</code></div>
               <div class="ed-std"><span>TEI</span> <code data-testid="date-tei">{{ tei }}</code></div>
-              <button type="button" class="btn btn-link btn-sm text-danger p-0" (click)="clearDate()">Remove date</button>
+              <button type="button" class="btn btn-link btn-sm p-0" (click)="clearDate()">Remove date</button>
             }
           </details>
         </div>
@@ -333,13 +353,13 @@
                   <div class="txt">{{ r.placeText || '–' }}</div>
                   @if (r.place; as p) { <div class="read" [class.low]="p.certainty === 'low'" [class.stored]="r.placeOrigin === 'stored'">→ {{ describePlace(p) }} <span class="cert">{{ p.certainty }}</span></div> }
                   @if (r.placeChanged && r.placeParse; as pp) { <div class="read newer" data-testid="newer-place">newer reading: {{ describePlace(pp.place) }}</div> }
-                  @else if (r.placeText) { <div class="read none">no reading</div> }
+                  @else if (r.placeText && !r.place) { <div class="read none">no reading</div> }
                 </td>
                 <td>
                   <div class="txt">{{ r.dateText || '–' }}</div>
                   @if (r.date; as d) { <div class="read" [class.low]="d.certainty === 'low'" [class.stored]="r.dateOrigin === 'stored'">→ {{ describeDate(d) }} <span class="cert">{{ d.certainty }}</span></div> }
                   @if (r.dateChanged && r.dateParse; as dp) { <div class="read newer">newer reading: {{ describeDate(dp) }}</div> }
-                  @else if (r.dateText) { <div class="read none">no reading</div> }
+                  @else if (r.dateText && !r.date) { <div class="read none">no reading</div> }
                 </td>
                 <td class="act">
                   @if (acceptable.includes(r)) {
@@ -357,6 +377,9 @@
       </div>
     </section>
 
+    <app-size-handle class="h-row" axis="y" aria-label="Height of map and source list" data-testid="size-row"
+      (sizeStart)="startSize(layout.panes === 'list' ? side : mapPanel, 'height')" (sizeBy)="sizeRow($event)" (sizeReset)="setLayout({ rowH: undefined })"></app-size-handle>
+
     <!-- ------------------------------------------------------------ time axis -->
     <section class="lab-panel lab-time-panel">
       <div class="lab-time-title">
@@ -364,7 +387,7 @@
         <span class="text-muted small">Each source is a thick bar (likely years) inside a thin line (all possible years). Drag across the axis to filter by years@if (selected?.date) {; drag the dots on the highlighted bar to change its date}.</span>
         @if (filter.window) { <button type="button" class="btn btn-sm btn-link" (click)="clearWindow()" data-testid="clear-window">Clear years</button> }
       </div>
-      <div class="lab-time" #tlBox>
+      <div class="lab-time" #tlBox data-testid="lab-time-box">
         <svg class="lab-time-svg" [attr.width]="tlWidth" [attr.height]="tlHeight" data-testid="lab-time">
           <rect class="tl-hit" x="0" y="0" [attr.width]="tlWidth" [attr.height]="tlHeight"
             (pointerdown)="onTimeDown($event)" (pointermove)="onTimeMove($event)" (pointerup)="onTimeUp()" (pointercancel)="onTimeUp()" />
@@ -396,5 +419,8 @@
         </svg>
       </div>
     </section>
+
+    <app-size-handle class="h-time" axis="y" aria-label="Height of the time axis" data-testid="size-time"
+      (sizeStart)="startSize(tlBox, 'height')" (sizeBy)="sizeTime($event)" (sizeReset)="setLayout({ timeH: undefined })"></app-size-handle>
   </div>
 </div>

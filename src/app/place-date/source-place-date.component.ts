@@ -69,6 +69,7 @@ import { PlaceMiniMapComponent } from './place-mini-map.component';
     }
   `,
   styles: [`
+    :host { --radius-sm: 0; --radius-md: 0; --radius-lg: 0; --bs-border-radius: 0; --bs-border-radius-sm: 0; }
     .spd { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
     .lines { flex: 1 1 260px; font-size: 0.85rem; }
     .head { font-size: 0.75rem; color: var(--color-text-muted); margin-bottom: 4px; }

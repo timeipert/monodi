@@ -1,6 +1,7 @@
 # Place-and-date lab (experimental)
 
-State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms; after #114, the URI in the MEI header and the dataset RDF (#115), then the block on the source page, the two fields of the Analysis page and the lighter circles. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
+State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms; after #114, the URI in the MEI header and the dataset RDF (#115), then the block on the source page, the two fields of the Analysis page and the lighter circles (#116). The sign
+snippets on map and time axis (section "Signs") are on a branch after #116. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
 
 ## What it is for
 
@@ -151,8 +152,22 @@ around the city; `wohl`, `vermutlich`, `?` lower the certainty by one step.
 - **Editor** (select a source): one text field for the place and one for the date, each with the reading underneath; the
   reading is applied when Enter is pressed or the field is left. Everything else (coordinates, name, radii, certainty,
   saving an area to the library, century and part, years, blur, open ends, the Geo URI, EDTF and TEI result) is under
-  *Details* of each field. The look follows the app (colours and radii of `src/styles.css`); the marks on the map keep
-  their own colours so that they stay distinguishable.
+  *Details* of each field. The view is black, white and grey with square corners (state 2026-12-16): dots and handles are
+  round because they mark points, a selected place is a ring, a stored value is bold black and a reading that is not
+  stored is grey. Colour is left for errors and for the outline of a looked-at sign on its picture.
+
+## Sizes
+
+State 2026-12-16 (same branch as "Signs"). Every area of *Map & time* can be sized to the task:
+
+- **Panes.** Three buttons beside *Places and dates | Signs*: map and source list, map only, list only.
+- **Handles.** Between map and list (width of the list), below them (their height) and below the time axis (its
+  height; it scrolls when it holds more). In *Signs*: below the map and below the side-by-side table. A handle is
+  dragged, or focused and moved with the arrow keys; a double click resets it.
+- **Pictures.** In *Signs* a slider sets the size of the sign pictures (on the map they are a little smaller).
+
+The sizes are remembered in the browser (`localStorage`, key `monodi_lab_layout`); nothing is stored in the workspace.
+Code: `place-date/lab-layout.ts`, `place-date/size-handle.component.ts`. Checked by `npm run test:signs`.
 
 ## List, filter and search
 
@@ -189,6 +204,41 @@ Since 2026-12-16 the reading is also used outside the views of the page *Sources
 centre (an exact place has a full dot); the outline shows for the mark under the pointer and the selected one. Marks at
 the same spot share one fill. Open, state 2026-12-16, not built: a facet for century and region in the results of the
 page *Search*. Owner: project owner.
+
+## Signs
+
+State 2026-12-16: experimental, on a branch, not merged. In the tab *Map & time* the switch *Places and dates | Signs*
+shows the sources through the snippets of their notation documentations (the sign pictures of the tab *Notation* of a
+source): how the signs of one pattern look from place to place and from century to century. Signs are named by their
+pattern code (`*`, `[*u]`), not by neume names.
+
+- **Nodes.** *By place* draws a map, *By time* a time axis. A node is a place, or a stretch of the axis, and shows the
+  chosen patterns (up to four, the same at every node) of one of its manuscripts. Manuscripts that stand close together
+  share a node: arrows switch between them, and the number (`2/5`) lays all of them side by side in a table. A dashed
+  frame means that the manuscript documents no sign of that pattern. Zooming in splits nodes.
+- **Which patterns.** By default the four that the most manuscripts document; the chips above the map change them.
+- **Which picture.** The first snippet of the pattern in the manuscript (without variant letter before lettered ones,
+  then in book order). A click opens the sign among its neighbours with folio and line, steps through the other
+  occurrences and links to the notation documentation of the source.
+- **Time.** A manuscript stands at the middle of its likely span; the lines under the axis are the likely spans.
+  Dragging along the axis puts every manuscript whose span touches the period side by side.
+- **Room.** Where a map node has no room for its card, it is a small button with the siglum or the number of
+  manuscripts; the button opens the table.
+- **Filters.** The circle and the years of *Places and dates* also narrow the signs.
+
+Pictures are asked from the image server of the source's IIIF manifest (IIIF: International Image Interoperability
+Framework), or cut from the whole page image if there is no image service. Nothing is stored. Code: `src/app/place-date/signs/`
+(`signs-data.ts` holds the data and layout functions, `signs-view.component.*` the view).
+
+Open questions (state 2026-12-16; role that decides: project lead):
+
+- **S1. Export.** A self-contained HTML page (and print to PDF) of a comparison, for teaching. Options: the page loads
+  the pictures from the libraries' image servers and names them (no copy of their images is passed on, but the page needs
+  a connection), or it embeds them (works offline; the image rights of every library then apply).
+- **S2. The representative snippet.** The first one can be an untypical sign. Options: leave it, or let an editor pick
+  one per pattern and manuscript and store the choice with the source.
+- **S3. Crowded maps.** Around Paris and in southern Germany several nodes remain buttons at the scale of Europe.
+  Options: smaller cards, fewer patterns at small scales, or a card only for the node under the pointer.
 
 ## Places from Wikidata
 
@@ -249,6 +299,10 @@ find an alias; a text without a following known name is not changed.
   reads, accepts and saves places and dates, filters by circle and years, sets a place by hand, turns the built-in circle
   of Aquitaine into an editable area, saves it to the library, checks that a second spelling resolves to it, and draws an
   area by clicking corners; searches the list by a Latin name, a year and a century; switches on the diocese atlas, finds Liège by its German name and reads "Bistum Lüttich" as an area.
+- Signs: `place-date/signs/signs-data.spec.ts`, and `npm run test:signs` (same conditions as the script above): map
+  nodes, switching and side by side, the detail of a sign, the pattern chips and the time axis, on drawn test pictures.
+  Tried by hand on 2026-12-16 with the snippets of 22 CM notation documentations (852 signs), which are not part of
+  this repository.
 - By hand: Sources, tab *Map & time*; read the table, draw a filter circle, drag over the axis, select a source and move
   its handles. Tab *List*: type "Sankt Gallen" or "1190" into the search field.
 

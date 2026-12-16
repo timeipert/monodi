@@ -16,8 +16,11 @@ import { FuzzyPlace, LatLon, MapView, PlaceCertainty, areaFromRing, circlePolygo
 import { LabFilter, LabRow, NO_FILTER, buildRows, datePatch, filterActive, hasProposal, histogram, matchRow, placePatch, yearRange } from './lab-data';
 import { drawLand, Land, loadLand } from './map-draw';
 import { describePlace, parsePlace } from './place-parse';
+import { SignsViewComponent } from './signs/signs-view.component';
 import { ATLAS_PACKS, AtlasPack, RegionDef, expandPackAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
 import { downloadBlob } from '../download';
+import { LabLayout, clampSize, loadLayout, saveLayout } from './lab-layout';
+import { SizeHandleComponent } from './size-handle.component';
 
 /** Tools of the map. `pan` moves the map; the others draw. */
 export type MapTool = 'pan' | 'filter' | 'point' | 'region' | 'area';
@@ -83,7 +86,7 @@ const TL_PAD = 14;
   selector: 'app-place-date-lab',
   templateUrl: './place-date-lab.component.html',
   styleUrls: ['./place-date-lab.component.css'],
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, SignsViewComponent, SizeHandleComponent],
 })
 export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   /** The stored data changed (a save): the page around reloads its list. */
@@ -106,6 +109,15 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   rows: LabRow[] = [];
   matches = new Map<string, 'core' | 'outer' | 'none'>();
 
+  /** The sizes set by hand, remembered in the browser. */
+  layout: LabLayout = loadLayout();
+  /** The size of an area when its handle was taken. */
+  private sizeFrom = 0;
+  /** What the view shows: where and when the sources are, or the signs of their notation documentations. */
+  show: 'places' | 'signs' = 'places';
+  /** The sources as the signs view takes them, and the rows that pass the filters. */
+  signSources: Source[] = [];
+  filteredRows: LabRow[] = [];
   selectedId = '';
   tool: MapTool = 'pan';
   /** Blur of a region drawn on the map: the soft edge is this share of the core radius. */
@@ -308,6 +320,8 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
 
   recompute(): void {
     this.matches = new Map(this.rows.map((r) => [r.id, matchRow(r, this.filter)]));
+    this.filteredRows = filterActive(this.filter) ? this.rows.filter((r) => this.matches.get(r.id) !== 'none') : this.rows;
+    this.signSources = this.sources;
     this.buildMarks();
     this.buildTimeline();
     this.drawLand();
@@ -393,6 +407,33 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   private async loadOutlines(): Promise<void> {
     this.land = await loadLand();
     this.drawLand();
+  }
+
+  showView(show: 'places' | 'signs'): void {
+    this.show = show;
+    // the map and the time axis have no size while hidden: measure them again when they come back
+    if (show === 'places') setTimeout(() => this.onResize());
+  }
+
+  setLayout(change: LabLayout): void {
+    this.layout = saveLayout(change);
+  }
+
+  startSize(area: HTMLElement, side: 'width' | 'height'): void {
+    this.sizeFrom = area.getBoundingClientRect()[side];
+  }
+
+  /** The list stands right of the map: its handle moves to the left to widen it. */
+  sizeList(by: number, grid: HTMLElement): void {
+    this.setLayout({ listW: clampSize(this.sizeFrom - by, 260, Math.max(260, grid.clientWidth - 260)) });
+  }
+
+  sizeRow(by: number): void {
+    this.setLayout({ rowH: clampSize(this.sizeFrom + by, 240, 1600) });
+  }
+
+  sizeTime(by: number): void {
+    this.setLayout({ timeH: clampSize(this.sizeFrom + by, 90, 1600) });
   }
 
   private onResize(): void {

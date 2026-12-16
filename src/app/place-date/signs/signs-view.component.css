@@ -1,0 +1,61 @@
+:host { display: block; }
+
+.sv { display: flex; flex-direction: column; gap: 8px; }
+.sv-bar, .sv-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sv-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--color-border); background: #fff; padding: 2px 8px; font-size: 0.85rem; cursor: pointer; }
+.sv-chip code { color: inherit; }
+.sv-chip span { font-size: 0.72rem; color: var(--color-text-muted); }
+.sv-chip.on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.sv-chip.on span { color: #fff; }
+.sv-empty { border: 1px solid var(--color-border); padding: 14px; color: var(--color-text-muted); }
+
+.sv-stage { position: relative; overflow: hidden; border: 1px solid var(--color-border); background: #f0f0f0; touch-action: none; cursor: grab; user-select: none; }
+.sv-stage.time { background: #fff; }
+.sv-land, .sv-lines { position: absolute; left: 0; top: 0; }
+.sv-lines line { stroke: #111; stroke-width: 1; }
+.sv-lines circle { fill: #111; stroke: #fff; stroke-width: 1.5; }
+.sv-lines line.sv-row { stroke: var(--color-border); }
+.sv-lines line.sv-axis { stroke: #777; }
+.sv-lines line.sv-tie { stroke-opacity: 0.45; }
+.sv-lines text { font-size: 11px; fill: var(--color-text-muted); text-anchor: middle; }
+.sv-axis-hit { fill: transparent; cursor: col-resize; }
+.sv-span { fill: #111; fill-opacity: 0.3; }
+.sv-period { fill: rgba(0, 0, 0, 0.05); stroke: #111; stroke-dasharray: 5 4; }
+.sv-scale { position: absolute; right: 6px; bottom: 3px; font-size: 0.68rem; color: var(--color-text-muted); background: #fff; padding: 0 4px; }
+
+.sv-card { position: absolute; background: #fff; border: 1px solid var(--color-border); padding: 4px 5px; text-align: center; line-height: 1.2; cursor: default; }
+.sv-card.column { background: transparent; border: 0; padding: 0; }
+.sv-rowlabel { position: absolute; left: 8px; font-size: 0.85rem; }
+.sv-sigle { display: block; font-size: 0.74rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-year { display: block; font-size: 0.68rem; color: var(--color-text-muted); }
+.sv-switch { display: flex; justify-content: center; align-items: center; gap: 2px; min-height: 20px; }
+.sv-switch button { border: 0; background: transparent; padding: 0 5px; font-size: 0.82rem; cursor: pointer; color: var(--color-text); }
+.sv-switch .sv-all { border: 1px solid var(--color-border); font-size: 0.7rem; }
+.sv-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.column .sv-tiles { flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 8px; margin-top: 0; }
+.column .sv-sigle { height: 18px; }
+.sv-cell code { display: block; font-size: 0.68rem; }
+
+.sv-tile { display: block; position: relative; overflow: hidden; padding: 0; border: 1px solid var(--color-border); background: #fff; cursor: zoom-in; }
+.sv-tile.big { margin: 0 auto; }
+.sv-tile.none { border-style: dashed; background: #fff; cursor: default; }
+.sv-tile img, .sv-bg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sv-bg { background-repeat: no-repeat; }
+.sv-more { position: absolute; border: 1px solid #111; background: #fff; padding: 0 7px; font-size: 0.72rem; line-height: 18px; cursor: pointer; white-space: nowrap; }
+
+.sv-detail { position: sticky; bottom: 8px; z-index: 2; display: flex; align-items: flex-start; gap: 12px; border: 1px solid #111; padding: 10px; background: #fff; }
+.sv-detail-pic { flex: 0 1 460px; min-width: 0; }
+.sv-crop { position: relative; width: 100%; max-height: 200px; background: #fff; overflow: hidden; }
+.sv-crop img, .sv-crop .sv-bg, .sv-crop svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the one coloured mark: black would not stand out from black ink */
+.sv-crop polygon { fill: none; stroke: #d9480f; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.sv-compare { border: 1px solid var(--color-border); padding: 10px; background: #fff; }
+.sv-scroll { overflow: auto; }
+.sv-size { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 0.82rem; color: var(--color-text-muted); }
+.sv-size input { width: 110px; }
+.sv-compare table { border-collapse: collapse; }
+.sv-compare th, .sv-compare td { border-bottom: 1px solid var(--color-border); padding: 6px 12px 6px 0; vertical-align: middle; }
+.sv-compare thead th { position: sticky; top: 0; background: #fff; text-align: center; }
+.sv-compare tbody th { font-weight: 600; font-size: 0.85rem; min-width: 160px; }
+.sv-compare tbody th span { font-weight: 400; }
+code { color: inherit; }

@@ -1,0 +1,163 @@
+<div class="sv" data-testid="signs">
+  <div class="sv-bar">
+    <span class="btn-group btn-group-sm" role="group" aria-label="Arrange by">
+      <button type="button" class="btn" [class.btn-secondary]="mode === 'map'" [class.btn-outline-secondary]="mode !== 'map'" (click)="setMode('map')" data-testid="signs-map">By place</button>
+      <button type="button" class="btn" [class.btn-secondary]="mode === 'time'" [class.btn-outline-secondary]="mode !== 'time'" (click)="setMode('time')" data-testid="signs-time">By time</button>
+    </span>
+    <span class="text-muted small" data-testid="signs-count">{{ placedCount }} of {{ items.length }} manuscripts with sign snippets have a {{ mode === 'map' ? 'place' : 'date' }}</span>
+    <span class="flex-grow-1"></span>
+    <label class="sv-size" title="Size of the pictures; double click to reset" (dblclick)="setPictureSize(undefined)">
+      Pictures <input type="range" min="32" max="96" step="2" [value]="pictureSize" (input)="setPictureSize(+$any($event.target).value)" data-testid="signs-size" />
+    </label>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="zoom(1.5)" aria-label="Zoom in">+</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="zoom(1 / 1.5)" aria-label="Zoom out">−</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="fit()" title="Show all"><i class="bi bi-arrows-fullscreen"></i></button>
+  </div>
+
+  @if (chips.length) {
+    <div class="sv-chips" data-testid="signs-patterns">
+      <span class="text-muted small">Patterns (up to 4)</span>
+      @for (c of visibleChips; track c.pattern) {
+        <button type="button" class="sv-chip" [class.on]="chosen.includes(c.pattern)" [attr.aria-pressed]="chosen.includes(c.pattern)"
+          [title]="c.count + ' of ' + items.length + ' manuscripts'" (click)="togglePattern(c.pattern)"><code>{{ c.pattern }}</code><span>{{ c.count }}</span></button>
+      }
+      @if (chips.length > visibleChips.length || allChips) {
+        <button type="button" class="btn btn-link btn-sm p-0" (click)="allChips = !allChips">{{ allChips ? 'fewer' : 'all ' + chips.length }}</button>
+      }
+    </div>
+  } @else {
+    <div class="sv-empty" data-testid="signs-empty">No sign snippets in the sources shown. Snippets come from the notation documentation of a source (tab "Notation" on the source page).</div>
+  }
+  @if (failedManifests) { <div class="small text-danger">{{ failedManifests }} page lists (IIIF manifests) could not be loaded, so their pictures are missing.</div> }
+
+  <div class="sv-stage" #stage [class.time]="mode === 'time'" [style.height.px]="mode === 'map' ? height : timeHeight" data-testid="signs-stage"
+    (pointerdown)="onDown($event)" (pointermove)="onMove($event)" (pointerup)="onUp()" (pointercancel)="onUp()" (wheel)="onWheel($event)">
+    @if (mode === 'map') {
+      <canvas #landCanvas class="sv-land" [style.width.px]="view.width" [style.height.px]="view.height"></canvas>
+      <svg class="sv-lines" [attr.width]="width" [attr.height]="height">
+        @for (n of nodes; track n.key) {
+          @if (n.box) { <line [attr.x1]="n.x" [attr.y1]="n.y" [attr.x2]="lineEnd(n).x" [attr.y2]="lineEnd(n).y" /> }
+          <circle [attr.cx]="n.x" [attr.cy]="n.y" r="5" />
+        }
+      </svg>
+      <div class="sv-scale">100 px ≈ {{ scaleKm }} km · outlines: Natural Earth, public domain</div>
+    } @else {
+      <svg class="sv-lines" [attr.width]="width" [attr.height]="timeHeight">
+        @if (periodBox; as p) { <rect class="sv-period" [attr.x]="p.x" y="0" [attr.width]="p.w" [attr.height]="timeHeight" /> }
+        @for (p of chosen; track p; let i = $index) { <line class="sv-row" [attr.x1]="labelW - 6" [attr.x2]="width" [attr.y1]="42 + i * (tileSize + 8) + tileSize / 2" [attr.y2]="42 + i * (tileSize + 8) + tileSize / 2" /> }
+        <rect class="sv-axis-hit" [attr.x]="labelW" [attr.y]="axisY - 8" [attr.width]="width - labelW" height="24" />
+        <line class="sv-axis" [attr.x1]="labelW" [attr.x2]="width - 8" [attr.y1]="axisY" [attr.y2]="axisY" />
+        @for (t of ticks; track t.label) {
+          <line class="sv-axis" [attr.x1]="t.x" [attr.x2]="t.x" [attr.y1]="axisY - 4" [attr.y2]="axisY + 4" />
+          <text [attr.x]="t.x" [attr.y]="axisY + 17">{{ t.label }}</text>
+        }
+        @for (s of spans; track $index) { <rect class="sv-span" [attr.x]="s.x" [attr.y]="s.y" [attr.width]="s.w" height="3" /> }
+        @for (n of nodes; track n.key) {
+          @if (n.box) { <line class="sv-tie" [attr.x1]="n.box.left + columnW / 2" [attr.y1]="axisY - 10" [attr.x2]="n.x" [attr.y2]="axisY" /> <circle [attr.cx]="n.x" [attr.cy]="axisY" r="4" /> }
+        }
+      </svg>
+      @for (p of chosen; track p; let i = $index) { <code class="sv-rowlabel" [style.top.px]="42 + i * (tileSize + 8) + tileSize / 2 - 10">{{ p }}</code> }
+    }
+
+    @for (n of nodes; track n.key) {
+      @if (n.box; as b) {
+        <div class="sv-card" [class.column]="mode === 'time'" [style.left.px]="b.left" [style.top.px]="b.top" [style.width.px]="b.w" data-testid="signs-node" [attr.data-count]="n.sources.length">
+          @let s = shownSource(n);
+          <a class="sv-sigle" [routerLink]="['/source', s.id]" [queryParams]="{ tab: 'notation' }" [title]="s.sigle + ' · ' + placeText(s) + ' · ' + dateText(s)">{{ s.sigle }}</a>
+          @if (mode === 'map') { <span class="sv-year">{{ yearText(s) }}</span> }
+          @if (n.sources.length > 1) {
+            <span class="sv-switch">
+              <button type="button" (click)="step(n, -1)" aria-label="Previous manuscript here">‹</button>
+              <button type="button" class="sv-all" (click)="openNode(n)" [title]="'Lay all ' + n.sources.length + ' side by side'" data-testid="signs-all">{{ position(n) }}/{{ n.sources.length }}</button>
+              <button type="button" (click)="step(n, 1)" aria-label="Next manuscript here" data-testid="signs-next">›</button>
+            </span>
+          } @else if (mode === 'time') { <span class="sv-switch"></span> }
+          <div class="sv-tiles">
+            @for (p of chosen; track p) {
+              @let t = tile(s, p);
+              <div class="sv-cell">
+                <button type="button" class="sv-tile" [class.none]="!t.sample" [disabled]="!t.sample" [style.width.px]="tileSize" [style.height.px]="tileSize"
+                  [attr.aria-label]="p + ' in ' + s.sigle + (t.sample ? ', ' + t.sample.where : ': not documented')"
+                  [title]="t.sample ? p + ' · ' + s.sigle + ' · ' + t.sample.where : p + ': not documented in ' + s.sigle" (click)="openDetail(s, p)">
+                  @if (t.view?.url) { <img [src]="t.view!.url" alt="" loading="lazy" draggable="false" /> }
+                  @else if (t.view?.background) { <span class="sv-bg" [style.background-image]="'url(&quot;' + t.view!.background!.image + '&quot;)'" [style.background-size]="t.view!.background!.size" [style.background-position]="t.view!.background!.position"></span> }
+                </button>
+                @if (mode === 'map') { <code>{{ p }}</code> }
+              </div>
+            }
+          </div>
+        </div>
+      } @else {
+        <button type="button" class="sv-more" [style.left.px]="n.x + 6" [style.top.px]="n.y - 10" (click)="openNode(n)" data-testid="signs-collapsed"
+          [title]="'Show ' + n.sources.length + ' here'">{{ n.sources.length === 1 ? n.sources[0].sigle : n.sources.length }}</button>
+      }
+    }
+  </div>
+  @if (mode === 'map') {
+    <app-size-handle axis="y" aria-label="Height of the map" data-testid="size-signs"
+      (sizeStart)="startSize(stage)" (sizeBy)="sizeMap($event)" (sizeReset)="sizeMap(undefined)"></app-size-handle>
+  }
+  <div class="text-muted small">{{ mode === 'map'
+    ? 'Drag to move, wheel to zoom. Manuscripts that share a place form one node; its arrows switch between them, the number lays them side by side.'
+    : 'Drag to move, wheel to zoom. Drag along the axis to lay all manuscripts of a period side by side.' }}</div>
+
+  @if (compare; as c) {
+    <div class="sv-compare" data-testid="signs-compare">
+      <div class="d-flex align-items-center gap-2">
+        <strong>{{ c.title }}</strong><span class="text-muted small">{{ c.sources.length }} {{ c.sources.length === 1 ? 'manuscript' : 'manuscripts' }}</span>
+        <button type="button" class="btn-close ms-auto" aria-label="Close the comparison" (click)="closeCompare()"></button>
+      </div>
+      <div class="sv-scroll" #scroll [style.max-height.px]="layoutSizes.compareH ?? 520">
+        <table>
+          <thead><tr><th>Manuscript</th>@for (p of chosen; track p) { <th><code>{{ p }}</code></th> }</tr></thead>
+          <tbody>
+            @for (s of c.sources; track s.id) {
+              <tr data-testid="signs-compare-row">
+                <th scope="row"><a [routerLink]="['/source', s.id]" [queryParams]="{ tab: 'notation' }">{{ s.sigle }}</a><span class="text-muted small d-block">{{ placeText(s) }}<br />{{ yearText(s) }}</span></th>
+                @for (p of chosen; track p) {
+                  @let t = tile(s, p);
+                  <td>
+                    <button type="button" class="sv-tile big" [style.width.px]="bigTile" [style.height.px]="bigTile" [class.none]="!t.sample" [disabled]="!t.sample" [attr.aria-label]="p + ' in ' + s.sigle" (click)="openDetail(s, p)">
+                      @if (t.view?.url) { <img [src]="t.view!.url" alt="" loading="lazy" /> }
+                      @else if (t.view?.background) { <span class="sv-bg" [style.background-image]="'url(&quot;' + t.view!.background!.image + '&quot;)'" [style.background-size]="t.view!.background!.size" [style.background-position]="t.view!.background!.position"></span> }
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-size-handle axis="y" aria-label="Height of the comparison" data-testid="size-compare"
+        (sizeStart)="startSize(scroll)" (sizeBy)="sizeCompare($event)" (sizeReset)="sizeCompare(undefined)"></app-size-handle>
+    </div>
+  }
+
+  @if (detail; as d) {
+    @let sample = detailSample()!;
+    <div class="sv-detail" data-testid="signs-detail">
+      <div class="sv-detail-pic">
+        @if (detailView; as v) {
+          <div class="sv-crop" [style.aspect-ratio]="v.aspect ?? 3">
+            @if (v.url) { <img [src]="v.url" alt="" /> }
+            @else if (v.background) { <span class="sv-bg" [style.background-image]="'url(&quot;' + v.background.image + '&quot;)'" [style.background-size]="v.background.size" [style.background-position]="v.background.position"></span> }
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+              @for (m of v.marks; track m.id) { <polygon [attr.points]="m.points" /> }
+            </svg>
+          </div>
+        } @else { <span class="text-muted small">No picture</span> }
+      </div>
+      <div>
+        <div><code>{{ d.pattern }}</code> in <strong>{{ d.source.sigle }}</strong>@if (sample.variant) { , variant {{ sample.variant }} }</div>
+        <div class="text-muted small">{{ sample.where }} · {{ placeText(d.source) }} · {{ dateText(d.source) }}</div>
+        <div class="d-flex align-items-center gap-2 mt-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0" (click)="openDetail(d.source, d.pattern, d.index - 1)" aria-label="Previous occurrence">‹</button>
+          <span class="small">{{ d.index + 1 }} of {{ d.source.signs.get(d.pattern)!.length }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0" (click)="openDetail(d.source, d.pattern, d.index + 1)" aria-label="Next occurrence">›</button>
+          <a class="small ms-2" [routerLink]="['/source', d.source.id]" [queryParams]="{ tab: 'notation' }">Notation documentation</a>
+        </div>
+      </div>
+      <button type="button" class="btn-close ms-auto" aria-label="Close" (click)="detail = null"></button>
+    </div>
+  }
+</div>
