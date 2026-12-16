@@ -1,6 +1,6 @@
 # Place-and-date lab (experimental)
 
-State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
+State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms; after #114, the URI in the MEI header and the dataset RDF. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
 
 ## What it is for
 
@@ -183,8 +183,21 @@ confirm. Further names are prepared with `node scripts/build-place-wikidata.mjs 
 (Cologne). It is part of the source record and travels with a workspace backup. The items come from
 `gazetteer-wikidata.ts`, from `gazetteer-ids.ts` (226 of the 238 hand-written places and regions, matched by name and
 coordinates) and from the search of the editor. No URI is stored for a part of a region ("Nordfrankreich"), for "near X",
-for drawn areas, and for a place moved more than 10 km from its item. Open, state 2026-12-16: the dataset export
-(TEI, MEI, RDF) does not read this field; the mapping is kept in the repository CM-hub.
+for drawn areas, and for a place moved more than 10 km from its item.
+
+**The URI in the exports** (2026-12-16):
+
+- **MEI header**, levels 2 (Standard) and 3 (Extended), written by `packages/core/src/mei/header-mapped.ts`. Beside the
+  place as written (`herkunftsort`) stands a second, normalised name with the item:
+  `<geogName role="origin" type="normalized" auth="Wikidata" auth.uri="http://www.wikidata.org/entity/" codedval="Q365">Cologne</geogName>`
+  (its text is `herkunft_geo_label`). The URI is not put on the written name, because that text may name several places
+  or a region. Level 1, the default of the export button, writes neither name; the dataset export uses level 2 unless
+  another level is chosen. The header validates against the bundled MEI 5.0 schema.
+- **Dataset RDF** (`rdf/dataset.ttl`, `dataset.jsonld`): the source has `ds:originPlaceAuthority` with the URI as a
+  link, beside the text `ds:originPlace`.
+- **Not written:** TEI (the browser generator has no TEI writer; the TEI files are built in the repository CM-hub) and
+  the CSV index of a dataset. The second MEI name is coded in `header-mapped.ts` and is not an entry of the shared
+  mapping (`config/metadata-mapping.yml` in CM-hub); see open point 4.
 
 **Search Wikidata** (button under the place field of the editor, code `wikidata.ts`): lists up to five places of that name
 with their description; a click sets the place as a point with its item. Only this button
@@ -241,8 +254,10 @@ find an alias; a text without a following known name is not changed.
    `note` of an outline says how much of its area); drawn or imported multi-part shapes keep their largest part.
 3. **Registering the fields.** The twelve custom fields are not in the settings list of source fields, so the sheet does not
    show them as columns.
-4. **Export.** The MEI and TEI header export does not read the new fields yet; the mapping lives in CM-hub
-   (`config/metadata-mapping.yml`, entries `src.origin_place`, dating). Owner: CM-hub maintainer.
+4. **Export** (state 2026-12-16). Only the Wikidata URI of the place is exported (see "Places from Wikidata"). The
+   coordinates, areas and certainty of places and the structured date (`datierung_edtf*`) are in no export. Open: entries
+   for these fields and for the normalised place name in the shared mapping (`config/metadata-mapping.yml` in CM-hub,
+   entries `src.origin_place` and dating), and the TEI side. Owner: CM-hub maintainer.
 5. **Documents.** Only sources have place and date. Documents with their own date (a dated addition) are not covered.
 6. **Language.** The parsers know German, English, French, Latin and some Italian; Dutch, Spanish and Czech forms are missing.
 7. **Interface.** No keyboard operation of the drawing tools, no touch gestures beyond pointer events, no print of the

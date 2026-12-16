@@ -26,10 +26,12 @@ check(rejects('ns/dataset#') && rejects('urn:x:y') && rejects('https://exa mple.
 
 const dataset = {
   name: 'test', version: '1', date: '2026-12-15', licenseUri: 'https://creativecommons.org/licenses/by/4.0/', publisher: 'Test', textLanguage: 'la', documentBaseUri: 'https://example.org/d/',
-  sources: [{ folder: 'sources/A_1', siglum: 'A 1', library: 'Lib', place: 'Town', shelfmark: 'Ms. 1', dating: '12th c.', origin: 'Here', type: 'Gradual', manifests: [], files: [{ path: 'sources/A_1/description.md', type: 'text/markdown' }] }],
+  sources: [{ folder: 'sources/A_1', siglum: 'A 1', library: 'Lib', place: 'Town', shelfmark: 'Ms. 1', dating: '12th c.', origin: 'Here', originAuthority: rdf.wikidataAuthority('Q365'), type: 'Gradual', manifests: [], files: [{ path: 'sources/A_1/description.md', type: 'text/markdown' }] }],
   chants: [{ folder: 'sources/A_1/documents/c1', sourceFolder: 'sources/A_1', uuid: '00000000-0000-0000-0000-000000000001', id: 'c1', incipit: 'Kyrie', genre: 'Kyrie', genre2: '', feast: '', celebration: '', folio: '1r', line: '1', cantusId: '', volpiano: '1---f', pitches: 'f', text: 'Kyrie', files: [{ path: 'sources/A_1/documents/c1/c1.svg', type: 'image/svg+xml' }] }],
 };
 const graph = rdf.buildRdf(dataset);
+check(rdf.wikidataAuthority('https://www.wikidata.org/wiki/Q365') === 'http://www.wikidata.org/entity/Q365' && rdf.wikidataAuthority('Cologne') === '', 'a Wikidata page address or id gives the URI, other text gives nothing');
+check(rdf.toTurtle(graph, '../').includes('<http://www.wikidata.org/entity/Q365>'), 'the place of origin of a source links its Wikidata item');
 const out = {};
 for (const [name, vocabulary] of [['default', undefined], ['custom', rdf.normalizeVocabulary('https://example.org/vocab/monodi')]]) {
   writeFileSync(join(tmp, `${name}.ttl`), rdf.toTurtle(graph, '../', vocabulary));

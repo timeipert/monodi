@@ -20,7 +20,7 @@ import {
   CHANT_EXTRA_ORDER, chantExtra, chantRows, chantSummary, chantText, clean, csv, dateSortKey, INDEX_COLUMNS, joinNonEmpty, Meta, pitchLetters, sourceField,
   sourceRows, uniqueNames, VOLPIANO_COLUMNS, volpianoRow, Melody
 } from './dataset-data';
-import { buildRdf, normalizeVocabulary, RdfChant, RdfSource, toJsonLd, toTurtle } from './rdf';
+import { buildRdf, normalizeVocabulary, wikidataAuthority, RdfChant, RdfSource, toJsonLd, toTurtle } from './rdf';
 import { ChantEntry, FONT_FILES, FONT_LICENCE, chantPage, css, indexPages, SORTS, SiteSource, sourcePage, volpianoPage } from './site-pages';
 import { SvgPool } from './svg-pool';
 import { ZipWriter } from './zip-writer';
@@ -240,7 +240,8 @@ export async function buildEdition(input: EditionInput, o: EditionOptions = {}):
       dating: clean(s['datierung']), origin_place: clean(s['herkunftsort']), type: clean(s['quellentyp']), documents: docs.length, editors: '', manuscript_description: '' });
     if (want.rdf) {
       rdfSources.push({ folder: sdir, siglum, library: clean(s['bibliothek']), place: clean(s['bibliotheksort']), shelfmark: clean(s['bibliothekssignatur']),
-        dating: clean(s['datierung']), origin: clean(s['herkunftsort']), type: clean(s['quellentyp']), manifests, files: sourceFiles });
+        dating: clean(s['datierung']), origin: clean(s['herkunftsort']), type: clean(s['quellentyp']), manifests, files: sourceFiles,
+        originAuthority: wikidataAuthority(sourceField(s, 'herkunft_wikidata')) });
       chants.forEach(c => {
         const files = [...c.written].map(e => ({ path: `${sdir}/documents/${c.dname}/${c.dname}.${e}`, type: e === 'mei' ? 'application/mei+xml' : 'application/json' }));
         if (want.pages) files.push({ path: `${sdir}/documents/${c.dname}/index.html`, type: 'text/html' });

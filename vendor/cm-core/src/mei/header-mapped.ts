@@ -163,7 +163,6 @@ const GENERIC: Record<string, (b: Builder) => Value | undefined> = {
     const lang = (METADATA_MAPPING.project.defaultTextLanguage ?? '').trim();
     return lang && b.source ? { attr: lang } : undefined;
   },
-  'src.origin_place': b => ({ texts: nonEmpty(b.source?.herkunftsort) }),
   'src.origin_region': b => ({ texts: nonEmpty(b.source?.herkunftsregion) }),
   'src.origin_institution': b => ({ texts: nonEmpty(b.source?.herkunftsinstitution) }),
   'src.date_text': b => ({ texts: nonEmpty(b.source?.datierung) }),
@@ -172,8 +171,23 @@ const GENERIC: Record<string, (b: Builder) => Value | undefined> = {
   'src.literature': b => ({ texts: cellLines(cmColumn(b, 'Other important literature')) })
 };
 
+/** The item id (`Q365`) of a stored Wikidata URI or id; `''` for anything else. */
+function wikidataItem(value: string): string {
+  return /^(?:https?:\/\/www\.wikidata\.org\/(?:entity|wiki)\/)?(Q\d+)$/.exec(value)?.[1] ?? '';
+}
+
 /** Entries with their own handler. */
 const SPECIAL: Record<string, Handler> = {
+  // The place of origin as written in the data and, when the source holds a Wikidata URI (custom field
+  // `herkunft_wikidata`), a second name that carries it. The URI is not put on the written name: that text may name
+  // several places, a region or nothing known, and the item was chosen for the structured place (`herkunft_geo_label`).
+  'src.origin_place': (b, _e, targets) => {
+    b.write(targets, { texts: nonEmpty(b.source?.herkunftsort) });
+    const item = wikidataItem(cmColumn(b, 'herkunft_wikidata'));
+    if (!targets.length || !item) return;
+    b.w.ensure('{manifestation}/creation', false).appendChild(b.w.el('geogName', cmColumn(b, 'herkunft_geo_label') || item,
+      { role: 'origin', type: 'normalized', auth: 'Wikidata', 'auth.uri': 'http://www.wikidata.org/entity/', codedval: item }));
+  },
   // The IIIF manifests of the source: one relation each (a manuscript has one or two).
   'src.iiif': (b, _e, targets) => {
     if (!targets.length) return;

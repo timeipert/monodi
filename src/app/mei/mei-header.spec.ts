@@ -122,6 +122,18 @@ describe('MEI header levels', () => {
     expect(bare.querySelector('biblList[type="literature"], creation geogName, relation')).toBeNull();
   });
 
+  it('writes the Wikidata URI of the place of origin as a second, normalised name (level 2)', () => {
+    const withItem = { ...sourceMeta, herkunftsort: 'Köln', custom: { herkunft_wikidata: 'http://www.wikidata.org/entity/Q365', herkunft_geo_label: 'Cologne' } } as unknown as Source;
+    const head = (level: 1 | 2) => new DOMParser().parseFromString(emitMei(emptyRootContainer(), { ...defaultMeiProfile(), headerLevel: level }, undefined, 'Ex 1',
+      { sourceMeta: withItem, publication, now: new Date('2026-12-16T00:00:00Z'), appVersion: '0.9.1' }), 'application/xml');
+    const names = Array.from(head(2).querySelectorAll('manifestation creation geogName[role="origin"]'));
+    expect(names.map((n) => n.textContent)).toEqual(['Köln', 'Cologne']);
+    expect(names[0].hasAttribute('codedval')).toBeFalse();
+    expect([names[1].getAttribute('auth'), names[1].getAttribute('auth.uri'), names[1].getAttribute('codedval'), names[1].getAttribute('type')])
+      .toEqual(['Wikidata', 'http://www.wikidata.org/entity/', 'Q365', 'normalized']);
+    expect(head(1).querySelector('geogName[codedval]')).toBeNull();
+  });
+
   it('level 2 equals the golden header, which is validated against the bundled MEI 5.0 schema (npm run check:mei-header)', () => {
     const normalize = (x: string) => x.replace(/>\s+</g, '><').trim();
     const head = new XMLSerializer().serializeToString(emit(2).querySelector('meiHead')!);

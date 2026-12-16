@@ -116,9 +116,17 @@ export { absolute as isAbsoluteIri };
 
 // --------------------------------------------------------------------------- the graph of a dataset
 
+/** The Wikidata URI for a stored value (URI, page address or item id); `''` for anything else. */
+export function wikidataAuthority(value: string): string {
+  const id = /^(?:https?:\/\/www\.wikidata\.org\/(?:entity|wiki)\/)?(Q\d+)$/.exec(value.trim())?.[1];
+  return id ? `http://www.wikidata.org/entity/${id}` : '';
+}
+
 export interface RdfSource {
   /** Folder of the source in the dataset, `sources/Ex_1` */
   folder: string; siglum: string; library: string; place: string; shelfmark: string; dating: string; origin: string; type: string; manifests: string[];
+  /** Wikidata URI of the place of origin, when the source holds one */
+  originAuthority?: string;
   /** Files of the source that the dataset has, relative to the dataset root, with their media type */
   files: { path: string; type: string }[];
 }
@@ -138,7 +146,8 @@ const VOCABULARY: [term: string, label: string, comment: string][] = [
   ['siglum', 'siglum', 'The short name of a source (manuscript), for example "Ex 1". The key shared by a source and its chants.'],
   ['library', 'library', 'The library or archive that holds the source.'], ['libraryPlace', 'place of the library', 'The town of the library.'],
   ['shelfmark', 'shelfmark', 'The shelfmark of the source in its library.'], ['dating', 'dating', 'The dating of the source as written in the data.'],
-  ['originPlace', 'place of origin', 'The place where the source was written.'], ['sourceType', 'source type', 'The kind of book, for example Gradual or Antiphonary.'],
+  ['originPlace', 'place of origin', 'The place where the source was written.'],
+  ['originPlaceAuthority', 'place of origin, identifier', 'The Wikidata URI of the place where the source was written.'], ['sourceType', 'source type', 'The kind of book, for example Gradual or Antiphonary.'],
   ['iiifManifest', 'IIIF manifest', 'The address of the IIIF manifest with the digital images of the source.'],
   ['folio', 'folio', 'The folio (leaf) of the source on which the chant begins.'], ['line', 'line', 'The line on the folio on which the chant begins.'],
   ['genre', 'genre', 'The genre of the chant, as written in the data (German terms).'], ['genreDetail', 'genre, detail', 'The second genre term of the chant.'],
@@ -166,7 +175,7 @@ export function buildRdf(d: RdfDataset): Graph {
     const id = iriOf(s.folder) + '/';
     g.type(id, 'schema:Manuscript').lit(id, 'dcterms:identifier', s.siglum).lit(id, 'schema:name', s.siglum).lit(id, 'ds:siglum', s.siglum)
       .lit(id, 'ds:library', s.library).lit(id, 'ds:libraryPlace', s.place).lit(id, 'ds:shelfmark', s.shelfmark).lit(id, 'ds:dating', s.dating)
-      .lit(id, 'ds:originPlace', s.origin).lit(id, 'ds:sourceType', s.type).iri(id, 'dcterms:isPartOf', root);
+      .lit(id, 'ds:originPlace', s.origin).iri(id, 'ds:originPlaceAuthority', s.originAuthority ?? '').lit(id, 'ds:sourceType', s.type).iri(id, 'dcterms:isPartOf', root);
     for (const m of s.manifests) g.iri(id, 'ds:iiifManifest', m);
     s.files.forEach(f => fileNode(id, f));
   }
