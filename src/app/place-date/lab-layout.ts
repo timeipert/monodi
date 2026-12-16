@@ -1,6 +1,6 @@
 /**
- * The sizes a person has set in Map & time, kept in the browser. A size that was never set (or was reset) is
- * absent, and the style sheet's own size applies.
+ * The sizes and the map layer a person has set in Map & time, kept in the browser. A value that was never set (or was
+ * reset) is absent; for a size the style sheet's own applies, and no layer is shown.
  */
 export interface LabLayout {
   /** Which of map and source list are shown. */
@@ -15,6 +15,19 @@ export interface LabLayout {
   signsH?: number;
   tile?: number;
   compareH?: number;
+  /** Id of the layer drawn on the maps (`MAP_LAYERS`), and how strongly (15 to 100). */
+  layer?: string;
+  layerStrength?: number;
+  /** The year of a layer with years, as set by hand. */
+  layerYear?: number;
+  /** The groups of places shown on the maps (`SITE_GROUPS`). */
+  places?: ('seats' | 'towns' | 'abbeys')[];
+  /** How strongly their marks are drawn (15 to 100). */
+  placesStrength?: number;
+  /** The category that colours the manuscript dots; absent: black. */
+  colourBy?: 'century' | 'province' | 'order' | 'type';
+  /** Whether the borders of today's countries are drawn. */
+  borders?: boolean;
 }
 
 const KEY = 'monodi_lab_layout';

@@ -13,7 +13,7 @@
 .sv-stage.time { background: #fff; }
 .sv-land, .sv-lines { position: absolute; left: 0; top: 0; }
 .sv-lines line { stroke: #111; stroke-width: 1; }
-.sv-lines circle { fill: #111; stroke: #fff; stroke-width: 1.5; }
+.sv-lines .sv-dot { fill: #111; stroke: #fff; stroke-width: 1.5; }
 .sv-lines line.sv-row { stroke: var(--color-border); }
 .sv-lines line.sv-axis { stroke: #777; }
 .sv-lines line.sv-tie { stroke-opacity: 0.45; }

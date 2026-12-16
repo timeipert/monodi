@@ -1,7 +1,7 @@
 # Place-and-date lab (experimental)
 
 State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms; after #114, the URI in the MEI header and the dataset RDF (#115), then the block on the source page, the two fields of the Analysis page and the lighter circles (#116). The sign
-snippets on map and time axis (section "Signs") are on a branch after #116. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
+snippets on map and time axis (section "Signs") followed with #117. The map layers (section "Map layers") are on a branch after #117. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
 
 ## What it is for
 
@@ -158,7 +158,7 @@ around the city; `wohl`, `vermutlich`, `?` lower the certainty by one step.
 
 ## Sizes
 
-State 2026-12-16 (same branch as "Signs"). Every area of *Map & time* can be sized to the task:
+State 2026-12-16. Every area of *Map & time* can be sized to the task:
 
 - **Panes.** Three buttons beside *Places and dates | Signs*: map and source list, map only, list only.
 - **Handles.** Between map and list (width of the list), below them (their height) and below the time axis (its
@@ -205,9 +205,63 @@ centre (an exact place has a full dot); the outline shows for the mark under the
 the same spot share one fill. Open, state 2026-12-16, not built: a facet for century and region in the results of the
 page *Search*. Owner: project owner.
 
+## Map layers
+
+State 2026-12-16: on a branch, not merged. The maps show the land with its coastline only. The borders of today's
+countries are a switch (*Modern borders*, dashed, off at first) in the same panel as the historical layers: the two do not
+match and are confusing when both are always there. The button *Layers* in the upper right corner of each map draws the outlines of the ecclesiastical
+provinces (the groups of dioceses under an archbishop) as thin lines over the land, on the map of the places and on the
+map of the signs. A layer is for orientation only: it does not filter, and it does not change how a place text is read (that
+is the region library). One layer is shown at a time; a slider in the same panel sets how strongly it is drawn. Both
+choices are kept in the browser with the sizes. A press beside the panel or Escape closes it.
+
+**Places** (2026-12-16). Three switches in the same panel show seats of bishops and archbishops, larger towns and
+monasteries as small marks (square, ring, cross) under the dots of the sources, with a strength slider of their own. Pointing at a mark names it and says
+where it is from and how far to trust it; much is from Wikidata, which anyone can edit, and no editor has checked the
+entries. Where marks would cover each other only the more important is drawn, and zooming in brings out the rest. Towns
+and monasteries follow the year like the layer *By year*, from 700 on. Data, sources and limits:
+`assets/place-date/SITES.md`; code: `place-date/sites.ts`.
+
+Seats from which no source of the list comes are drawn fainter (a source counts as from a seat when its place is a point
+within 12 km).
+
+**Colours of the manuscripts** (2026-12-16). The dots are black unless a category is chosen in the panel: century (one hue,
+light to dark, six steps), church province, order or source type (nine combinations of three hues and three shapes, further
+values grey). A legend stands in the upper left corner of the map; the time axis takes the colour too. A group of several
+manuscripts on the map of the signs is coloured only when all share the category. Provinces are read from the Stanford
+atlas at the source's year, for sources before 1200 at the state of 1200. Code: `place-date/source-colours.ts`.
+
+| Layer | What it holds | File in `assets/place-date/atlas/` |
+|---|---|---|
+| Shepherd's atlas (1911) | 36 outlines for the Middle Ages as a whole, without years; most of Italy and of the Iberian peninsula is missing | `provinces-shepherd.geojson` |
+| By year, 1200–1500 (Stanford atlas) | all provinces of Latin Christendom in the chosen year | `provinces.geojson` (the pack of the region library) |
+
+Outlines traced from an atlas run near the modern coast, not on it. When a layer is read, every stretch of an outline
+within 25 km of the coast (or in the sea) is replaced by the coastline itself (`place-date/coast.ts`, `fitToCoast`), for
+all layers. An outline stays as it is where the coast cannot be followed (over several islands) or where the result would
+have a very different size (a narrow strip along the sea). The files keep the outlines of their source. A place whose area was taken from
+the atlas or an area library is drawn the same way (the stored outline is not changed; a selected area shows it as
+stored, with its handles).
+
+Names are not written all the time: the area under the pointer is drawn a little more strongly and named, and so are the
+areas that border it (`neighboursOf`: borders closer than roughly 10 to 20 km, because the outlines are drawn one by one).
+The credit of the source stands in the
+lower left corner of the map. Code: `place-date/layer-control.component.ts` (button and panel), `place-date/map-layers.ts` (a further layer is an entry of `MAP_LAYERS` that names a
+GeoJSON file), drawing in `place-date/map-draw.ts`. Sources, limits and accuracy of the outlines:
+`assets/place-date/atlas/README.md`.
+
+**The year** (decided by the project owner, 2026-12-16: the provinces follow the time from 1200 to 1500 only, without a
+reconstruction for earlier centuries). The layer *By year* stands at the year of the selected source (middle of its date),
+else at the middle of the time filter, else at the year of its slider (1250 at first); moving the slider overrides until
+another source or time is chosen. The year is named in the map's lower left corner. Before 1200 and after 1510 nothing is
+drawn and the corner says so; up to 1510 the state of 1500 is shown. The data are three century maps with dated changes,
+not a survey of every year: where the atlas has no outline between two of the same province, the earlier one is kept, and
+an outline of the 15th century holds until 1500 (`featuresOfYear` in `place-date/map-layers.ts`). For sources dated before
+1200 the layer *Shepherd atlas* (no years) remains.
+
 ## Signs
 
-State 2026-12-16: experimental, on a branch, not merged. In the tab *Map & time* the switch *Places and dates | Signs*
+State 2026-12-16: experimental. In the tab *Map & time* the switch *Places and dates | Signs*
 shows the sources through the snippets of their notation documentations (the sign pictures of the tab *Notation* of a
 source): how the signs of one pattern look from place to place and from century to century. Signs are named by their
 pattern code (`*`, `[*u]`), not by neume names.
@@ -299,6 +353,8 @@ find an alias; a text without a following known name is not changed.
   reads, accepts and saves places and dates, filters by circle and years, sets a place by hand, turns the built-in circle
   of Aquitaine into an editable area, saves it to the library, checks that a second spelling resolves to it, and draws an
   area by clicking corners; searches the list by a Latin name, a year and a century; switches on the diocese atlas, finds Liège by its German name and reads "Bistum Lüttich" as an area.
+- Map layers and places: `place-date/sites.spec.ts`, `place-date/map-layers.spec.ts`, `place-date/coast.spec.ts` (coast and borders, fitting an outline), and one step of `npm run test:place-date` (chooses layers with
+  the button on both maps, moves the pointer over an area, changes the strength, reloads).
 - Signs: `place-date/signs/signs-data.spec.ts`, and `npm run test:signs` (same conditions as the script above): map
   nodes, switching and side by side, the detail of a sign, the pattern chips and the time axis, on drawn test pictures.
   Tried by hand on 2026-12-16 with the snippets of 22 CM notation documentations (852 signs), which are not part of

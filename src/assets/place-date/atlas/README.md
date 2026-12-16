@@ -1,7 +1,8 @@
 # Outlines of medieval dioceses, ecclesiastical provinces and secular territories
 
-State: 2026-12-15. Three packs: church boundaries from the Stanford atlas (`provinces.geojson`, `dioceses.geojson`) and secular
-territories from OpenHistoricalMap (`territories.geojson`, section at the end).
+State: 2026-12-16. Three packs for the region library: church boundaries from the Stanford atlas (`provinces.geojson`,
+`dioceses.geojson`) and secular territories from OpenHistoricalMap (`territories.geojson`). One further file is only drawn,
+as a map layer: `provinces-shepherd.geojson`.
 
 ## What these files are
 
@@ -66,3 +67,38 @@ the outlines were drawn by volunteers from varying sources.
 ```bash
 node --max-old-space-size=6144 scripts/build-place-ohm.mjs --in <ohm-medieval-europe.json> [--tolerance-km 3] [--verbose true]
 ```
+
+## Church provinces of Shepherd's atlas (`provinces-shepherd.geojson`)
+
+36 outlines: the ecclesiastical provinces on the map "Ecclesiastical Map of Western Europe in the Middle Ages" in William
+R. Shepherd, *Historical Atlas*, New York 1911, pp. 94-95 (map by Velhagen & Klasing). The author of the atlas died in
+1934. The tracing is by Tim Eipert (project owner), who provides it for this app (2026-12-16): an Adobe Illustrator file
+(`Karte.ai`, dated 2019-05) that is not part of the repository. The repository names no licence of its own (state
+2026-12-16). The file is offered
+as the layer "Shepherd atlas, 1911" on the maps of Map & time (`src/app/place-date/map-layers.ts`)
+and is not read by the region library. On screen the coastal stretches of the outlines are laid onto the modern coast
+(`src/app/place-date/coast.ts`); the file keeps the traced coasts.
+
+Limits. The tracing covers only part of the atlas map: of the Iberian provinces only Burgos, and of the Italian ones only
+Aquileia and Milan. The outlines carry no years; the map shows the Middle Ages as a whole (Prague, a province from 1344, is
+drawn separately). Outlines are cut at the edges of the atlas page (Ireland, York, the east). One outline is a single
+bishopric outside any province (Cammin). The position of the outlines is accurate to about 10 km (median distance of 15
+control cities, maximum 23 km), as far as the atlas itself is.
+
+Properties: `id` (`shepherd:<name>`), `name` (`Province of Reims`), `label` (the short name written on the map), `aliases`,
+`source`, and `note` with `note_de` where an outline needs a remark.
+
+```bash
+python3 scripts/build-place-shepherd.py <Karte.ai>
+```
+
+Run in `apps/monodi` (Python packages pypdf, numpy, scipy). The script is documented in its header.
+
+## Further sources for church boundaries (checked 2026-12-16, not used)
+
+| Source | What | Format, licence |
+|---|---|---|
+| Germania Sacra, *Die Grenzen der Bistümer des Alten Reiches um 1500*, Göttingen 2020, <https://doi.org/10.26015/adwdocs-34> | Dioceses (not provinces) of the Holy Roman Empire about 1500; the data page names the 33 with their see in present-day Germany | GIS data, CC BY-SA 4.0 |
+| Atlas Fontium, *Historical Atlas of Poland, 16th century*, layer "Diecezje", <https://data.atlasfontium.pl/layers/geonode:diecezje> | Dioceses of the Polish Crown lands in the 16th century | CC BY 4.0 (per search result; page not opened) |
+
+No open data set of church provinces or dioceses before 1200 was found.

@@ -31,13 +31,19 @@
   @if (failedManifests) { <div class="small text-danger">{{ failedManifests }} page lists (IIIF manifests) could not be loaded, so their pictures are missing.</div> }
 
   <div class="sv-stage" #stage [class.time]="mode === 'time'" [style.height.px]="mode === 'map' ? height : timeHeight" data-testid="signs-stage"
-    (pointerdown)="onDown($event)" (pointermove)="onMove($event)" (pointerup)="onUp()" (pointercancel)="onUp()" (wheel)="onWheel($event)">
+    (pointerdown)="onDown($event)" (pointermove)="onMove($event)" (pointerup)="onUp()" (pointercancel)="onUp()" (wheel)="onWheel($event)" (pointerleave)="hover(null)">
     @if (mode === 'map') {
+      <app-layer-control [layer]="layer" [strength]="strength" [failed]="layerError"
+        [borders]="borders" (layerChange)="layerChange.emit($event)" (strengthChange)="strengthChange.emit($event)" (bordersChange)="bordersChange.emit($event)"
+        [year]="year" (yearChange)="yearChange.emit($event)"
+        [places]="places" (placesChange)="placesChange.emit($event)" [placesStrength]="placesStrength" (placesStrengthChange)="placesStrengthChange.emit($event)" [colourBy]="colourBy" (colourByChange)="colourByChange.emit($event)"></app-layer-control>
+      <app-colour-legend [colours]="colours" [note]="colourNote"></app-colour-legend>
+      <app-site-note [mark]="hoveredSite" [year]="year" [mapWidth]="view.width" [mapHeight]="view.height"></app-site-note>
       <canvas #landCanvas class="sv-land" [style.width.px]="view.width" [style.height.px]="view.height"></canvas>
       <svg class="sv-lines" [attr.width]="width" [attr.height]="height">
         @for (n of nodes; track n.key) {
           @if (n.box) { <line [attr.x1]="n.x" [attr.y1]="n.y" [attr.x2]="lineEnd(n).x" [attr.y2]="lineEnd(n).y" /> }
-          <circle [attr.cx]="n.x" [attr.cy]="n.y" r="5" />
+          <path class="sv-dot" [attr.d]="dotPath(n, n.x, n.y)" [style.fill]="dotColour(n)" />
         }
       </svg>
       <div class="sv-scale">100 px ≈ {{ scaleKm }} km · outlines: Natural Earth, public domain</div>
@@ -53,7 +59,7 @@
         }
         @for (s of spans; track $index) { <rect class="sv-span" [attr.x]="s.x" [attr.y]="s.y" [attr.width]="s.w" height="3" /> }
         @for (n of nodes; track n.key) {
-          @if (n.box) { <line class="sv-tie" [attr.x1]="n.box.left + columnW / 2" [attr.y1]="axisY - 10" [attr.x2]="n.x" [attr.y2]="axisY" /> <circle [attr.cx]="n.x" [attr.cy]="axisY" r="4" /> }
+          @if (n.box) { <line class="sv-tie" [attr.x1]="n.box.left + columnW / 2" [attr.y1]="axisY - 10" [attr.x2]="n.x" [attr.y2]="axisY" /> <path class="sv-dot" [attr.d]="dotPath(n, n.x, axisY)" [style.fill]="dotColour(n)" /> }
         }
       </svg>
       @for (p of chosen; track p; let i = $index) { <code class="sv-rowlabel" [style.top.px]="42 + i * (tileSize + 8) + tileSize / 2 - 10">{{ p }}</code> }

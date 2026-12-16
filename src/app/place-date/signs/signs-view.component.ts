@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, Input, NgZone, OnChanges, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { padRect } from '../../iiif-crop';
@@ -9,7 +9,13 @@ import { pageImageOf } from '../../notationsdokumentation/region-page';
 import { describeDate } from '../date-parse';
 import { fitView, MapView, pixelsPerKm, project, unproject } from '../geo';
 import { LabLayout, clampSize, loadLayout, saveLayout } from '../lab-layout';
-import { drawLand, Land, loadLand } from '../map-draw';
+import { drawLand, DrawnPlaces, Land, loadLand } from '../map-draw';
+import { PlacedSite, siteAt, SiteGroup } from '../sites';
+import { DrawnLayer, outlineAt } from '../map-layers';
+import { LayerControlComponent } from '../layer-control.component';
+import { ColourLegendComponent } from '../colour-legend.component';
+import { SiteNoteComponent } from '../site-note.component';
+import { ColourBy, shapePath, SourceColours } from '../source-colours';
 import { describePlace } from '../place-parse';
 import { SizeHandleComponent } from '../size-handle.component';
 import { Box, cluster, columns, middleYear, patternCounts, placeCards, SignRow, SignSample, SignSource, SignSourceData, signSources, squareAround } from './signs-data';
@@ -48,13 +54,49 @@ interface Tile { view: CropView | null; sample: SignSample | null }
   selector: 'app-signs-view',
   templateUrl: './signs-view.component.html',
   styleUrls: ['./signs-view.component.css'],
-  imports: [RouterLink, SizeHandleComponent],
+  imports: [RouterLink, SizeHandleComponent, LayerControlComponent, ColourLegendComponent, SiteNoteComponent],
 })
 export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
   /** The sources as stored. */
   @Input() sources: readonly SignSourceData[] = [];
   /** The manuscripts to show: those that pass the filters of Map & time. */
   @Input() rows: readonly SignRow[] = [];
+  /** The layer drawn on the map, and what its button shows; the choice is held by the surrounding view. */
+  @Input() drawnLayer: DrawnLayer | undefined;
+  @Input() layer: string | undefined;
+  @Input() strength = 60;
+  @Input() layerError = false;
+  @Input() borders = false;
+  @Input() year = 1250;
+  @Output() yearChange = new EventEmitter<number>();
+  @Input() drawnPlaces: DrawnPlaces | undefined;
+  @Input() places: readonly SiteGroup[] = [];
+  @Output() placesChange = new EventEmitter<SiteGroup[]>();
+  @Input() placesStrength = 60;
+  @Output() placesStrengthChange = new EventEmitter<number>();
+  @Input() colourBy: ColourBy | undefined;
+  @Output() colourByChange = new EventEmitter<ColourBy | undefined>();
+  @Input() colours: SourceColours | undefined;
+  @Input() colourNote = '';
+
+  /** The category of a node whose manuscripts share one; a mixed node stays black. */
+  private categoryOf(node: Node) {
+    const all = node.sources.map((s) => this.colours?.of.get(s.id));
+    return all[0] && all.every((c) => c?.colour === all[0]!.colour && c.shape === all[0]!.shape) ? all[0] : undefined;
+  }
+
+  dotPath(node: Node, x: number, y: number): string {
+    return shapePath(this.categoryOf(node)?.shape ?? 'circle', x, y, 5);
+  }
+
+  dotColour(node: Node): string | null {
+    return this.categoryOf(node)?.colour ?? null;
+  }
+  private siteMarks: PlacedSite[] = [];
+  hoveredSite: PlacedSite | null = null;
+  @Output() bordersChange = new EventEmitter<boolean>();
+  @Output() layerChange = new EventEmitter<string | undefined>();
+  @Output() strengthChange = new EventEmitter<number>();
 
   @ViewChild('stage') private stage?: ElementRef<HTMLElement>;
   @ViewChild('landCanvas') private canvas?: ElementRef<HTMLCanvasElement>;
@@ -93,6 +135,8 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
   view: MapView = fitView([], 900, this.height);
   private fitted = false;
   private land: Land = [];
+  /** The outline of the layer under the pointer, -1 for none. */
+  private hovered = -1;
 
   years = { from: 900, to: 1500 };
   ticks: { x: number; label: string }[] = [];
@@ -116,7 +160,14 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
 
   constructor(private cdr: ChangeDetectorRef, private zone: NgZone) {}
 
-  ngOnChanges(): void {
+  ngOnChanges(changes?: SimpleChanges): void {
+    // another layer only changes the drawing of the map, not what is shown on it
+    if (changes?.['drawnLayer']) this.hovered = -1;
+    if (changes?.['drawnPlaces']) this.hoveredSite = null;
+    if (changes && !changes['sources'] && !changes['rows']) {
+      this.drawLand();
+      return;
+    }
     this.items = signSources(this.rows, this.sources);
     this.tiles.clear();
     this.chips = patternCounts(this.items);
@@ -430,7 +481,26 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
     this.stage!.nativeElement.setPointerCapture(e.pointerId);
   }
 
+  /** Names the outline under the pointer; `null` when the pointer has left the map. */
+  hover(e: PointerEvent | null): void {
+    let found = -1;
+    let site: PlacedSite | null = null;
+    if (e && this.mode === 'map' && this.stage) {
+      const r = this.stage.nativeElement.getBoundingClientRect();
+      if (this.drawnPlaces) site = siteAt(this.siteMarks, e.clientX - r.left, e.clientY - r.top);
+      if (this.drawnLayer) {
+        const g = unproject(this.view, e.clientX - r.left, e.clientY - r.top);
+        found = outlineAt(this.drawnLayer.outlines, g.lat, g.lon);
+      }
+    }
+    if (found === this.hovered && site?.site === this.hoveredSite?.site) return;
+    this.hovered = found;
+    this.hoveredSite = site;
+    this.drawLand();
+  }
+
   onMove(e: PointerEvent): void {
+    this.hover(e);
     const d = this.drag;
     if (!d) return;
     if (d.kind === 'period') {
@@ -463,7 +533,11 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
 
   private drawLand(): void {
     const c = this.canvas?.nativeElement;
-    if (c && this.mode === 'map') drawLand(c, this.view, this.land);
+    if (c && this.mode === 'map') {
+      this.siteMarks = drawLand(c, this.view, this.land, {
+        layer: this.drawnLayer, hovered: this.hovered, borders: this.borders, places: this.drawnPlaces,
+      });
+    }
   }
 
   /** Kilometres that 100 pixels stand for, in the middle of the map. */

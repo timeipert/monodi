@@ -2,6 +2,7 @@
 
 import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild } from '@angular/core';
 import { FuzzyPlace, MapView, pixelsPerKm, project } from './geo';
+import { shownArea } from './coast';
 import { drawLand, Land, loadLand } from './map-draw';
 
 /** At least this many kilometres around the place are shown, so that coasts tell where it is. */
@@ -77,7 +78,8 @@ export class PlaceMiniMapComponent implements AfterViewInit, OnChanges, OnDestro
       this.x = centre.x;
       this.y = centre.y;
       this.rOuter = p.kind === 'area' ? 0 : p.outerKm * pixelsPerKm(view, p.lat);
-      this.path = p.polygon ? 'M' + p.polygon.map((v) => { const q = project(view, v[0], v[1]); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join('L') + 'Z' : '';
+      const outline = p.polygon && p.regionId ? shownArea(p.polygon, this.land) : p.polygon;
+      this.path = outline ? 'M' + outline.map((v) => { const q = project(view, v[0], v[1]); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join('L') + 'Z' : '';
       drawLand(c, view, this.land);
     });
   }

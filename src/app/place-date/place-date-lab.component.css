@@ -45,6 +45,9 @@
 .mark .ring { fill: none; stroke: var(--lab-place); stroke-opacity: 0; stroke-width: 1; }
 .mark:hover .ring { stroke-opacity: 0.6; }
 .mark .dot { fill: var(--lab-place); stroke: #fff; stroke-width: 1.2; cursor: pointer; pointer-events: all; }
+/* coloured by a category: colour and shape come from the data */
+.mark .dot.coloured { stroke-width: 1.2; }
+.mark .dot.coloured.hollow { stroke-width: 2 !important; }
 .mark.low .ring { stroke-dasharray: 3 3; }
 .mark.low .dot { fill-opacity: 0.55; }
 .mark.dim { opacity: 0.18; }

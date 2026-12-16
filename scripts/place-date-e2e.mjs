@@ -300,6 +300,69 @@ try {
   await page.click('[data-testid=spd-map-link]');
   await page.waitForSelector('g.mark.sel', { timeout: 15000 });
   expect((await page.$eval('g.mark.sel', (g) => g.getAttribute('data-sigle'))) === 'Reg', 'the link selects the source on the map');
+
+  // 13. a layer of church provinces, chosen with the button on the map, is drawn over the land on both maps, can be
+  //     drawn more weakly, and is still there after a reload
+  step = '13 map layer';
+  const drawn = (sel) => page.$eval(sel, (c) => c.toDataURL());
+  const redrawn = async (sel, act) => {
+    const before = await drawn(sel);
+    await act();
+    await page.waitForFunction((s, b) => document.querySelector(s)?.toDataURL() !== b, { timeout: 8000 }, sel, before);
+  };
+  // the panel of the button on the map that is shown; it stays open while a layer is chosen
+  const openLayers = async () => {
+    await page.click('[data-testid=layers-button]');
+    await page.waitForSelector('[data-testid=layers-panel]');
+  };
+  await new Promise((r) => setTimeout(r, 500)); // the view settles on the selected source
+  await openLayers();
+  await redrawn('.lab-map canvas', () => page.click('[data-testid=layer-shepherd]'));
+  await page.waitForSelector('[data-testid=layer-strength]');
+  // the pointer over an area names it and its neighbours
+  const middle = await page.$eval('.lab-map canvas', (c) => { const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await page.mouse.move(2, 2);
+  await redrawn('.lab-map canvas', () => page.mouse.move(middle.x, middle.y, { steps: 3 }));
+  await redrawn('.lab-map canvas', () => page.mouse.move(2, 2, { steps: 3 }));
+  await redrawn('.lab-map canvas', () => page.$eval('[data-testid=layer-strength]', (e) => { e.value = '20'; e.dispatchEvent(new Event('input', { bubbles: true })); }));
+  await page.click('[data-testid=show-signs]');
+  await page.waitForSelector('[data-testid=signs-stage] canvas');
+  await new Promise((r) => setTimeout(r, 500));
+  await openLayers();
+  await redrawn('[data-testid=signs-stage] canvas', () => page.click('[data-testid=layer-none]'));
+  await redrawn('[data-testid=signs-stage] canvas', () => page.click('[data-testid=layer-stanford]'));
+  // the layer with years stands at a year, which the slider changes
+  await redrawn('[data-testid=signs-stage] canvas', () => page.$eval('[data-testid=layer-year]', (e) => { e.value = '1350'; e.dispatchEvent(new Event('input', { bubbles: true })); }));
+  expect((await page.$eval('[data-testid=layer-year-text]', (e) => e.textContent.trim())) === 'Year 1350', 'the year set by hand is shown');
+  // places are switched on group by group; the panel says where they are from
+  expect((await page.$('[data-testid=places-sources]')) === null, 'no source note without places');
+  await redrawn('[data-testid=signs-stage] canvas', () => page.click('[data-testid=places-seats]'));
+  expect((await page.$eval('[data-testid=places-sources]', (e) => e.textContent)).includes('not checked'), 'the panel says that Wikidata is not checked');
+  await redrawn('[data-testid=signs-stage] canvas', () => page.click('[data-testid=places-abbeys]'));
+  await redrawn('[data-testid=signs-stage] canvas', () => page.$eval('[data-testid=places-strength]', (e) => { e.value = '30'; e.dispatchEvent(new Event('input', { bubbles: true })); }));
+  // the manuscript dots can be coloured by a category, with a legend
+  expect((await page.$('[data-testid=colour-legend]')) === null, 'no legend for black dots');
+  await page.select('[data-testid=colour-by]', 'century');
+  await page.waitForSelector('[data-testid=signs-stage] [data-testid=colour-legend]');
+  // the borders of today are not drawn unless asked for
+  expect(!(await page.$eval('[data-testid=layer-borders]', (e) => e.checked)), 'modern borders are off at first');
+  await redrawn('[data-testid=signs-stage] canvas', () => page.click('[data-testid=layer-borders]'));
+  await page.keyboard.press('Escape');
+  expect((await page.$('[data-testid=layers-panel]')) === null, 'Escape closes the layer panel');
+  page.once('dialog', (d) => d.accept()); // the reminder about unsaved work
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForSelector('[data-testid=layers-button]', { timeout: 15000 });
+  await openLayers();
+  expect(await page.$eval('[data-testid=layer-stanford]', (e) => e.checked), 'the layer is remembered');
+  expect((await page.$eval('[data-testid=layer-strength]', (e) => e.value)) === '20', 'its strength is remembered');
+  expect(await page.$eval('[data-testid=layer-borders]', (e) => e.checked), 'the modern borders are remembered');
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('monodi_lab_layout'))).layerYear === 1350, 'the year set by hand is remembered');
+  expect(await page.$eval('[data-testid=places-seats]', (e) => e.checked), 'the places are remembered');
+  expect((await page.$eval('[data-testid=places-strength]', (e) => e.value)) === '30', 'their strength is remembered');
+  expect((await page.$('.lab-map [data-testid=colour-legend]')) !== null, 'the colouring is remembered');
+  // the address still selects a source, whose year the layer follows instead
+  const followed = await page.$eval('[data-testid=layer-year-text]', (e) => e.textContent.trim());
+  expect(/[?&]source=/.test(await page.evaluate(() => location.hash)) && followed !== 'Year 1350', `the layer follows the selected source (${followed})`);
 } catch (e) {
   problems.push(`${step}: ${String(e).split('\n')[0]}`);
   if (process.env.LAB_SHOT) await page.screenshot({ path: process.env.LAB_SHOT, fullPage: true });

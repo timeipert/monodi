@@ -14,7 +14,15 @@ import { DateCertainty, FuzzyDate, PART_LABELS, describeDate, manualDate, parseD
 import { GAZETTEER, norm } from './gazetteer';
 import { FuzzyPlace, LatLon, MapView, PlaceCertainty, areaFromRing, circlePolygon, distanceKm, fitView, parseCoordinates, pixelsPerKm, project, unproject } from './geo';
 import { LabFilter, LabRow, NO_FILTER, buildRows, datePatch, filterActive, hasProposal, histogram, matchRow, placePatch, yearRange } from './lab-data';
-import { drawLand, Land, loadLand } from './map-draw';
+import { shownArea } from './coast';
+import { drawLand, DrawnPlaces, Land, loadLand } from './map-draw';
+import { DEFAULT_PLACES_STRENGTH, loadSites, PlacedSite, siteAt, SiteGroup, sitesFor, usedSeats } from './sites';
+import { DEFAULT_STRENGTH, DEFAULT_YEAR, DrawnLayer, MAP_LAYERS, dataYear, loadMapLayer, outlineAt } from './map-layers';
+import { middleYear } from './signs/signs-data';
+import { LayerControlComponent } from './layer-control.component';
+import { ColourLegendComponent } from './colour-legend.component';
+import { SiteNoteComponent } from './site-note.component';
+import { colourByCentury, colourByValue, ColourBy, DotShape, shapePath, SourceColours } from './source-colours';
 import { describePlace, parsePlace } from './place-parse';
 import { SignsViewComponent } from './signs/signs-view.component';
 import { ATLAS_PACKS, AtlasPack, RegionDef, expandPackAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
@@ -40,6 +48,9 @@ interface Pending {
 
 /** What the map draws for one source. */
 interface Mark {
+  /** Colour and outline of the dot when the manuscripts are coloured by a category. */
+  colour?: string;
+  shaped?: string;
   id: string;
   sigle: string;
   x: number;
@@ -65,7 +76,7 @@ interface Mark {
 }
 
 interface TimeBar { x: number; w: number; h: number; y: number }
-interface TimeRow { id: string; sigle: string; y: number; coreX: number; coreW: number; outerX: number; outerW: number; openLeft: boolean; openRight: boolean; state: 'core' | 'outer' | 'none'; selected: boolean; certainty: DateCertainty }
+interface TimeRow { colour?: string; id: string; sigle: string; y: number; coreX: number; coreW: number; outerX: number; outerW: number; openLeft: boolean; openRight: boolean; state: 'core' | 'outer' | 'none'; selected: boolean; certainty: DateCertainty }
 
 type TimeDrag = 'coreFrom' | 'coreTo' | 'earliest' | 'latest';
 type MapDrag = 'centre' | 'core' | 'outer' | 'vertex';
@@ -86,7 +97,7 @@ const TL_PAD = 14;
   selector: 'app-place-date-lab',
   templateUrl: './place-date-lab.component.html',
   styleUrls: ['./place-date-lab.component.css'],
-  imports: [FormsModule, DecimalPipe, SignsViewComponent, SizeHandleComponent],
+  imports: [FormsModule, DecimalPipe, SignsViewComponent, SizeHandleComponent, LayerControlComponent, ColourLegendComponent, SiteNoteComponent],
 })
 export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   /** The stored data changed (a save): the page around reloads its list. */
@@ -111,6 +122,20 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** The sizes set by hand, remembered in the browser. */
   layout: LabLayout = loadLayout();
+  /** The layer on the maps, once its file is read. */
+  drawnLayer: DrawnLayer | undefined;
+  /** The outline of the layer under the pointer, -1 for none. */
+  private hovered = -1;
+  drawnPlaces: DrawnPlaces | undefined;
+  private siteMarks: PlacedSite[] = [];
+  colours: SourceColours | undefined;
+  colourNote = '';
+  private colourSignature = '';
+  hoveredSite: PlacedSite | null = null;
+  private followed: number | null = null;
+  private followedBy = '';
+  private wantedLayer = '';
+  layerError = false;
   /** The size of an area when its handle was taken. */
   private sizeFrom = 0;
   /** What the view shows: where and when the sources are, or the signs of their notation documentations. */
@@ -205,6 +230,8 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
       if (u) void this.load();
     });
     void this.loadOutlines();
+    void this.showLayer(this.layout.layer);
+    void this.loadPlaces();
     void this.loadLibrary();
   }
 
@@ -319,6 +346,8 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   recompute(): void {
+    this.followTime();
+    void this.loadColours();
     this.matches = new Map(this.rows.map((r) => [r.id, matchRow(r, this.filter)]));
     this.filteredRows = filterActive(this.filter) ? this.rows.filter((r) => this.matches.get(r.id) !== 'none') : this.rows;
     this.signSources = this.sources;
@@ -406,7 +435,9 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private async loadOutlines(): Promise<void> {
     this.land = await loadLand();
+    this.buildMarks(); // the areas of the atlas are fitted to the coast, which is known from here on
     this.drawLand();
+    this.cdr.markForCheck();
   }
 
   showView(show: 'places' | 'signs'): void {
@@ -472,7 +503,175 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private drawLand(): void {
-    drawLand(this.canvas?.nativeElement, this.view, this.land);
+    this.siteMarks = drawLand(this.canvas?.nativeElement, this.view, this.land, {
+      layer: this.drawnLayer, hovered: this.hovered, borders: this.layout.borders, places: this.drawnPlaces,
+    });
+  }
+
+  get strength(): number {
+    return this.layout.layerStrength ?? DEFAULT_STRENGTH;
+  }
+
+  /**
+   * The year of a layer with years: that of the selected source, else the middle of the time filter, else the one set by
+   * hand. Moving the year slider overrides the first two until another source or time is chosen.
+   */
+  get layerYear(): number {
+    return this.followed ?? this.layout.layerYear ?? DEFAULT_YEAR;
+  }
+
+  setLayerYear(year: number): void {
+    this.followed = null;
+    this.setLayout({ layerYear: year });
+    void this.loadLayer();
+    void this.loadPlaces();
+  }
+
+  setColourBy(by: ColourBy | undefined): void {
+    this.setLayout({ colourBy: by });
+    this.colourSignature = '';
+    void this.loadColours();
+  }
+
+  /** The categories of the manuscripts; worked out again only when the choice, the places or the dates changed. */
+  private async loadColours(): Promise<void> {
+    const by = this.layout.colourBy;
+    const signature = by ? `${by} ${this.rows.map((r) => `${r.id}:${r.place?.lat},${r.place?.lon}:${r.date?.coreFrom},${r.date?.coreTo}`).join(';')}` : '';
+    if (signature === this.colourSignature) return;
+    this.colourSignature = signature;
+    const rows = [...this.rows];
+    let colours: SourceColours | undefined;
+    let note = '';
+    if (by === 'century') {
+      colours = colourByCentury(new Map(rows.map((r) => [r.id, r.date ? middleYear(r.date) : null])));
+    } else if (by === 'order' || by === 'type') {
+      const field = by === 'order' ? 'ordenstradition' : 'quellentyp';
+      const value = new Map(this.sources.map((s: any) => [s.id, String(s[field] ?? '').trim()]));
+      colours = colourByValue(new Map(rows.map((r) => [r.id, value.get(r.id) || null])));
+    } else if (by === 'province') {
+      const def = MAP_LAYERS.find((l) => l.id === 'stanford')!;
+      const provinces = new Map<string, string | null>();
+      try {
+        const land = await loadLand();
+        for (const r of rows) {
+          if (!r.place) { provinces.set(r.id, null); continue; }
+          // the atlas begins in 1200: earlier sources are placed by its state of that year
+          const year = Math.min(1500, Math.max(1200, r.date ? middleYear(r.date) : DEFAULT_YEAR));
+          const outlines = await loadMapLayer(def, land, year);
+          const i = outlineAt(outlines, r.place.lat, r.place.lon);
+          provinces.set(r.id, i < 0 ? null : outlines[i].label);
+        }
+        colours = colourByValue(provinces);
+        note = 'Stanford atlas; before 1200 its state of 1200.';
+      } catch {
+        this.layerError = true;
+      }
+    }
+    if (signature !== this.colourSignature) return; // something changed while the outlines loaded
+    this.colours = colours;
+    this.colourNote = note;
+    this.applyColours();
+    this.cdr.markForCheck();
+  }
+
+  private applyColours(): void {
+    this.buildMarks();
+    this.buildTimeline();
+  }
+
+  get places(): SiteGroup[] {
+    return this.layout.places ?? [];
+  }
+
+  /** Shows groups of places on both maps; the choice is remembered in the browser. */
+  async setPlaces(places: SiteGroup[]): Promise<void> {
+    this.setLayout({ places: places.length ? places : undefined });
+    await this.loadPlaces();
+  }
+
+  get placesStrength(): number {
+    return this.layout.placesStrength ?? DEFAULT_PLACES_STRENGTH;
+  }
+
+  setPlacesStrength(strength: number): void {
+    this.setLayout({ placesStrength: strength });
+    if (this.drawnPlaces) this.drawnPlaces = { ...this.drawnPlaces, strength };
+    this.drawLand();
+  }
+
+  private async loadPlaces(): Promise<void> {
+    let drawn: DrawnPlaces | undefined;
+    if (this.places.length) {
+      try {
+        const all = await loadSites();
+        // read after the wait: the groups and the year may have changed meanwhile
+        const sites = sitesFor(all, this.places, this.layerYear);
+        // a place that covers one spot only: a source from a wide region is not from one seat
+        const used = usedSeats(sites, this.rows.flatMap((r) => (r.place && r.place.kind === 'point' ? [r.place] : [])));
+        sites.sort((a, b) => Number(used.has(b)) - Number(used.has(a))); // used seats keep their mark when marks overlap
+        drawn = { sites, used, year: this.layerYear, strength: this.placesStrength };
+      } catch {
+        this.layerError = true;
+      }
+    }
+    this.drawnPlaces = drawn;
+    this.hoveredSite = null;
+    this.drawLand();
+    this.cdr.markForCheck();
+  }
+
+  private followTime(): void {
+    const date = this.selected?.date ?? this.selected?.dateParse;
+    const span = this.filter.window;
+    const year = date ? middleYear(date) : span ? Math.round((span.from + span.to) / 2) : null;
+    const by = date ? `${this.selectedId} ${year}` : span ? `window ${year}` : '';
+    if (by === this.followedBy) return;
+    this.followedBy = by;
+    this.followed = year;
+    if (MAP_LAYERS.find((l) => l.id === this.layout.layer)?.byYear) void this.loadLayer();
+    if (this.places.length) void this.loadPlaces();
+  }
+
+  /** Draws a layer on both maps, or none; the choice is remembered in the browser. */
+  async showLayer(id: string | undefined): Promise<void> {
+    this.setLayout({ layer: MAP_LAYERS.find((l) => l.id === id)?.id });
+    await this.loadLayer();
+  }
+
+  private async loadLayer(): Promise<void> {
+    const def = MAP_LAYERS.find((l) => l.id === this.layout.layer);
+    const year = def?.byYear ? dataYear(this.layerYear) : undefined;
+    const wanted = `${def?.id} ${def?.byYear ? this.layerYear : ''}`;
+    this.wantedLayer = wanted;
+    this.layerError = false;
+    let drawn: DrawnLayer | undefined;
+    if (def) {
+      const credit = year === undefined ? def.credit
+        : year === null ? `No church provinces for ${this.layerYear}: the data cover 1200 to 1500`
+        : `Provinces in ${year}. ${def.credit}`;
+      try {
+        const outlines = year === null ? [] : await loadMapLayer(def, await loadLand(), year);
+        drawn = { outlines, credit, strength: this.strength };
+      } catch {
+        this.layerError = true;
+      }
+      if (this.wantedLayer !== wanted) return; // another layer or year was chosen while this one loaded
+    }
+    this.drawnLayer = drawn;
+    this.hovered = -1;
+    this.drawLand();
+    this.cdr.markForCheck();
+  }
+
+  setBorders(borders: boolean): void {
+    this.setLayout({ borders: borders || undefined });
+    this.drawLand();
+  }
+
+  setStrength(strength: number): void {
+    this.setLayout({ layerStrength: strength });
+    if (this.drawnLayer) this.drawnLayer = { ...this.drawnLayer, strength };
+    this.drawLand();
   }
 
   private buildMarks(): void {
@@ -487,17 +686,23 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
       const ppk = pixelsPerKm(this.view, p.lat);
       const rOuter = p.kind === 'area' ? 0 : Math.max(p.outerKm * ppk, 4 * dotScale);
       const rCore = p.kind === 'region' ? Math.min(p.coreKm * ppk, rOuter) : 0;
-      const path = p.polygon ? 'M' + p.polygon.map((v) => { const q = project(this.view, v[0], v[1]); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join('L') + 'Z' : undefined;
       const selected = r.id === this.selectedId;
+      // an area of the atlas is drawn with its coasts on the coastline; the selected one as stored, under its handles
+      const outline = p.polygon && p.regionId && !selected ? shownArea(p.polygon, this.land) : p.polygon;
+      const path = outline ? 'M' + outline.map((v) => { const q = project(this.view, v[0], v[1]); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join('L') + 'Z' : undefined;
       // dots shrink with the zoom so that many places stay readable; the selected one stays a little larger
       const dotR = Math.max((p.kind === 'point' ? 4 : 2.5) * dotScale * (selected ? 1.3 : 1), selected ? 3 : 1.3);
+      const category = this.colours?.of.get(r.id);
       marks.push({
+        // a coloured dot is a little larger, so that colour and shape can be seen
+        colour: category?.colour,
+        shaped: category ? shapePath(category.shape as DotShape, c.x, c.y, Math.max(dotR, 4.5)) : undefined,
         id: r.id, sigle: r.sigle, x: c.x, y: c.y, rOuter, rCore, path, dotR, dotEdge: Math.max(0.5, 1.2 * dotScale),
         coreFrac: rOuter > 0 ? rCore / rOuter : 0,
         peak: p.kind === 'point' ? 0.3 : Math.max(0.07, Math.min(0.22, 0.22 * Math.sqrt(50 / Math.max(rOuter, 1)))),
         halo: false,
         kind: p.kind, state: this.matches.get(r.id) ?? 'core', selected, certainty: p.certainty,
-        title: `${r.sigle}: ${describePlace(p)}${r.placeText ? ` (text: ${r.placeText})` : ''}`,
+        title: `${r.sigle}: ${describePlace(p)}${r.placeText ? ` (text: ${r.placeText})` : ''}${category ? ` – ${category.label}` : ''}`,
       });
     }
     // large circles first, so that the dots of smaller ones lie on top; the selected mark is drawn last
@@ -554,9 +759,25 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     ev.preventDefault();
   }
 
+  /** Names the outline under the pointer; `null` when the pointer has left the map. */
+  hover(at: { x: number; y: number } | null): void {
+    let found = -1;
+    if (at && this.drawnLayer) {
+      const g = unproject(this.view, at.x, at.y);
+      found = outlineAt(this.drawnLayer.outlines, g.lat, g.lon);
+    }
+    const site = at && this.drawnPlaces ? siteAt(this.siteMarks, at.x, at.y) : null;
+    if (found === this.hovered && site?.site === this.hoveredSite?.site) return;
+    this.hovered = found;
+    this.hoveredSite = site;
+    this.drawLand();
+    this.cdr.markForCheck();
+  }
+
   onMapMove(ev: PointerEvent): void {
     const d = this.mapDrag;
     const { x, y } = this.pointer(ev);
+    this.hover({ x, y });
     if (this.tool === 'area' && this.draft.length) { this.draftCursor = { x, y }; this.buildDraft(); this.cdr.markForCheck(); }
     if (!d) return;
     if (d.kind === 'vertex') {
@@ -1077,7 +1298,7 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
       const e = d.earliest ?? d.coreFrom - 40;
       const l = d.latest ?? d.coreTo + 40;
       return {
-        id: r.id, sigle: r.sigle, y: AXIS_H + HIST_H + 6 + i * ROW_H,
+        colour: this.colours?.of.get(r.id)?.colour, id: r.id, sigle: r.sigle, y: AXIS_H + HIST_H + 6 + i * ROW_H,
         coreX: this.x(d.coreFrom), coreW: Math.max(this.x(d.coreTo) - this.x(d.coreFrom), 2),
         outerX: this.x(e), outerW: Math.max(this.x(l) - this.x(e), 2),
         openLeft: d.earliest === null, openRight: d.latest === null,
