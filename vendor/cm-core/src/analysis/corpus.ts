@@ -82,6 +82,9 @@ export function groupableFields(corpus: Corpus): FieldOption[] {
     { key: 'src:quellentyp', label: 'Source type' },
     { key: 'src:bibliothek', label: 'Library' },
     { key: 'src:datierung', label: 'Dating' },
+    // read by the app from the free text of place and date: spellings of one place or century fall into one group
+    { key: 'read:century', label: 'Century (read from dating)' },
+    { key: 'read:place', label: 'Place (read)' },
   ];
   const customKeys = new Set<string>();
   for (const d of corpus.docs) for (const k of Object.keys(d.fields)) if (k.startsWith('custom:')) customKeys.add(k);

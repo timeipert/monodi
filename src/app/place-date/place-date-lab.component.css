@@ -32,13 +32,17 @@
 .lab-filter-circle { fill: rgba(112, 72, 232, 0.08); stroke: var(--lab-filter); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
 
 .mark .halo, .mark .ring { pointer-events: none; }
-.mark .ring { fill: none; stroke: var(--lab-place); stroke-opacity: 0.35; stroke-width: 1; }
+/* the outline of a circle shows only for the mark under the pointer and the selected one */
+.mark .ring { fill: none; stroke: var(--lab-place); stroke-opacity: 0; stroke-width: 1; }
+.mark:hover .ring { stroke-opacity: 0.6; }
 .mark .dot { fill: var(--lab-place); stroke: #fff; stroke-width: 1.2; cursor: pointer; pointer-events: all; }
 .mark.low .ring { stroke-dasharray: 3 3; }
 .mark.low .dot { fill-opacity: 0.55; }
 .mark.dim { opacity: 0.18; }
 .mark.blur-only { opacity: 0.55; }
+.mark .dot.hollow { fill: #fff; stroke: var(--lab-place); stroke-width: 1.4 !important; }
 .mark.sel .dot { fill: var(--lab-sel); }
+.mark.sel .dot.hollow { fill: #fff; stroke: var(--lab-sel); }
 .mark.sel .ring { stroke: var(--lab-sel); stroke-opacity: 0.9; stroke-width: 1.5; }
 .handle { fill: #fff; stroke: var(--lab-sel); stroke-width: 2; cursor: grab; }
 .handle.core { stroke: var(--lab-place); }
@@ -142,3 +146,4 @@
 .wd-list button span { color: var(--color-text-muted); }
 .wd-list a { font-size: 0.72rem; color: var(--color-text-muted); }
 .wd-list button strong { margin-right: 6px; }
+.mark .area.again { fill: none; }

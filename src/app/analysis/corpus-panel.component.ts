@@ -3,7 +3,7 @@ import { applyFilters, describePattern, makeTable, parsePattern, PATTERN_UNIT_OP
 import type { Cell, Corpus, PatternUnit, TableView } from '@monodi/core/analysis';
 import type { Document, Source } from '../api.service';
 import type { AnalysisDefinition } from './analysis-types';
-import { CorpusLoader } from './corpus-loader';
+import { CorpusLoader, docInfoOf } from './corpus-loader';
 
 /**
  * The documents of an analysis, listed with metadata (filter, sort, CSV, open in the search), and a search for a melodic
@@ -63,7 +63,7 @@ export class CorpusPanelComponent implements OnChanges {
       d.dokumenten_id || d.id, sources.get(d.quelle_id)?.quellensigle ?? '', d.gattung1 || null, d.festtag || null, d.textinitium || null,
     ]);
     const rules = (this.def?.filters?.exclude ?? []).filter((r) => r.value.trim());
-    const left = (d: Document) => rules.some((r) => ruleMatches(r, { 'doc:textinitium': d.textinitium ?? '', 'doc:dokumenten_id': d.dokumenten_id ?? '', 'doc:gattung1': d.gattung1 ?? '', 'doc:gattung2': d.gattung2 ?? '', 'doc:festtag': d.festtag ?? '', 'src:quellensigle': sources.get(d.quelle_id)?.quellensigle ?? '', ...Object.fromEntries(Object.entries(d.custom ?? {}).map(([k, v]) => [`custom:${k}`, String(v)])) }));
+    const left = (d: Document) => { const { fields } = docInfoOf(d, sources.get(d.quelle_id)); return rules.some((r) => ruleMatches(r, fields)); };
     const rows2: Cell[][] = this.docs.map((d, i) => [...rows[i], left(d) ? 'left out' : 'used']);
     this.docsView = makeTable({
       title: `Documents of this analysis`,

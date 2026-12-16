@@ -120,15 +120,6 @@
         <canvas #landCanvas class="lab-land" [style.width.px]="view.width" [style.height.px]="view.height"></canvas>
         <svg class="lab-overlay" [attr.width]="view.width" [attr.height]="view.height"
           (pointerdown)="onMapDown($event)" (pointermove)="onMapMove($event)" (pointerup)="onMapUp()" (pointercancel)="onMapUp()" (wheel)="onWheel($event)">
-          <defs>
-            @for (m of marks; track m.id) {
-              <radialGradient [attr.id]="'g-' + m.id" cx="50%" cy="50%" r="50%">
-                <stop offset="0" stop-color="var(--lab-place)" [attr.stop-opacity]="m.kind === 'point' ? 0.55 : 0.5" />
-                <stop [attr.offset]="m.coreFrac" stop-color="var(--lab-place)" [attr.stop-opacity]="m.kind === 'point' ? 0.55 : 0.5" />
-                <stop offset="1" stop-color="var(--lab-place)" stop-opacity="0" />
-              </radialGradient>
-            }
-          </defs>
           @if (filterCircle) {
             <circle class="lab-filter-circle" [attr.cx]="filterCircle.x" [attr.cy]="filterCircle.y" [attr.r]="filterCircle.r" />
           }
@@ -137,13 +128,20 @@
               (click)="clickMark($event, m.id)" [attr.data-sigle]="m.sigle">
               <title>{{ m.title }}</title>
               @if (m.path) {
-                <path class="area" [attr.d]="m.path" />
+                <path class="area" [class.again]="!m.halo" [attr.d]="m.path" />
               }
               @if (m.kind === 'region' || (m.kind === 'point' && m.rOuter > 6)) {
-                <circle class="halo" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" [attr.fill]="'url(#g-' + m.id + ')'" />
+                @if (m.halo) {
+                  <radialGradient [attr.id]="fillId + $index" cx="50%" cy="50%" r="50%">
+                    <stop offset="0" stop-color="#1f6feb" [attr.stop-opacity]="m.peak" />
+                    <stop [attr.offset]="m.coreFrac" stop-color="#1f6feb" [attr.stop-opacity]="m.peak" />
+                    <stop offset="1" stop-color="#1f6feb" stop-opacity="0" />
+                  </radialGradient>
+                  <circle class="halo" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" [attr.fill]="'url(#' + fillId + $index + ')'" />
+                }
                 <circle class="ring" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.rOuter" />
               }
-              <circle class="dot" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.dotR" [style.stroke-width.px]="m.dotEdge" />
+              <circle class="dot" [class.hollow]="m.kind === 'region'" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.dotR" [style.stroke-width.px]="m.dotEdge" />
             </g>
           }
           @if (draft.length) {

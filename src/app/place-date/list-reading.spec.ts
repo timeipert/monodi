@@ -1,5 +1,5 @@
 import type { Source } from '../api.service';
-import { dateMatcher, dateText, placeMatcher, placeText, readingOf, searchMatcher } from './list-reading';
+import { centuryText, dateMatcher, dateText, placeMatcher, placeText, readingOf, searchMatcher } from './list-reading';
 
 const src = (quellensigle: string, herkunftsort: string, datierung: string, custom?: Record<string, string>): Source =>
   ({ quellensigle, herkunftsort, datierung, custom } as unknown as Source);
@@ -45,5 +45,15 @@ describe('list reading', () => {
     expect(searchMatcher('1255')(metz, rowText('A Metz s. XII ex.'))).toBeFalse();
     expect(searchMatcher('12. Jh.')(metz, rowText('A Metz s. XII ex.'))).toBeTrue();
     expect(searchMatcher('Trier 1900')(trier, rowText('B Trier 1250-75'))).toBeFalse();
+  });
+});
+
+describe('century text', () => {
+  const of = (datierung: string) => centuryText(readingOf({ quellensigle: 'x', datierung } as Source).date!);
+
+  it('names the century of the likely span, however the date is written', () => {
+    for (const text of ['12. Jh.', 's. XII ex.', 'Ende 12. Jh.', '1150-1175', '1200']) expect(of(text)).withContext(text).toBe('12th century');
+    expect(of('13. Jh.')).toBe('13th century');
+    expect(of('1180-1220')).toBe('12th–13th century');
   });
 });

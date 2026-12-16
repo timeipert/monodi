@@ -55,6 +55,14 @@ export function dateText(r: ListReading): string {
   return d.coreFrom === d.coreTo ? String(d.coreFrom) : `${d.coreFrom}–${d.coreTo}`;
 }
 
+/** The century of the likely span, "12th century", or "12th–13th century" for a span that reaches into two. */
+export function centuryText(d: FuzzyDate): string {
+  const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
+  const to = Math.ceil(d.coreTo / 100);
+  const from = Math.min(to, Math.floor(d.coreFrom / 100) + 1);
+  return from === to ? `${ordinal(to)} century` : `${ordinal(from)}–${ordinal(to)} century`;
+}
+
 /** True when the place of a source is at or around the place that was typed (or the typed region contains it). */
 function placeNear(q: FuzzyPlace, p: FuzzyPlace): boolean {
   if (q.polygon) return pointInPolygon(q.polygon, p.lat, p.lon) || (!!p.polygon && pointInPolygon(p.polygon, q.lat, q.lon));

@@ -1,6 +1,7 @@
 import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, NgZone, OnDestroy, OnInit, Output, ViewChild } from '@angular/core';
 import { WikidataPlace, keepWikidata, searchWikidataPlaces, wikidataQuery } from './wikidata';
 import { DecimalPipe } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import * as localforage from 'localforage';
@@ -13,6 +14,7 @@ import { DateCertainty, FuzzyDate, PART_LABELS, describeDate, manualDate, parseD
 import { GAZETTEER, norm } from './gazetteer';
 import { FuzzyPlace, LatLon, MapView, PlaceCertainty, areaFromRing, circlePolygon, distanceKm, fitView, parseCoordinates, pixelsPerKm, project, unproject } from './geo';
 import { LabFilter, LabRow, NO_FILTER, buildRows, datePatch, filterActive, hasProposal, histogram, matchRow, placePatch, yearRange } from './lab-data';
+import { drawLand, Land, loadLand } from './map-draw';
 import { describePlace, parsePlace } from './place-parse';
 import { ATLAS_PACKS, AtlasPack, RegionDef, expandPackAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
 import { downloadBlob } from '../download';
@@ -51,6 +53,10 @@ interface Mark {
   dotEdge: number;
   state: 'core' | 'outer' | 'none';
   selected: boolean;
+  /** Opacity at the centre of the soft fill: the larger the circle, the fainter, so that the map stays readable. */
+  peak: number;
+  /** Marks at the very same spot share one fill; without this, ten sources of "Italy" would paint it solid. */
+  halo: boolean;
   certainty: PlaceCertainty;
   title: string;
 }
@@ -111,6 +117,8 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   // map
   view: MapView = fitView([], 800, 520);
   marks: Mark[] = [];
+  /** Prefix of the ids of the soft fills; a source id may hold spaces or brackets, which break `url(#…)`. */
+  readonly fillId = 'lab-fill';
   filterCircle: { x: number; y: number; r: number } | null = null;
   private land: number[][][][] = [];
   private mapDrag: { kind: 'pan' | 'draw' | MapDrag; startX: number; startY: number; view: MapView; cx?: number; cy?: number; lat?: number; lon?: number; index?: number } | null = null;
@@ -171,14 +179,20 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     private statusLine: StatusLineService,
     private cdr: ChangeDetectorRef,
     private zone: NgZone,
-  ) {}
+    private route: ActivatedRoute,
+  ) {
+    this.wanted = route.snapshot.queryParamMap.get('source');
+  }
+
+  /** The source named in the address (`?source=<id>`, the link of the source page), opened after the first load. */
+  private wanted: string | null = null;
 
   ngOnInit(): void {
     this.userService.user.subscribe((u) => {
       this.user = u;
       if (u) void this.load();
     });
-    void this.loadLand();
+    void this.loadOutlines();
     void this.loadLibrary();
   }
 
@@ -210,12 +224,28 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
       this.sources = res.sources;
       this.pending.clear();
       this.rebuild(true);
+      this.openWanted();
     } catch (e) {
       this.loadError = String((e as Error)?.message ?? e);
     } finally {
       this.loading = false;
       this.cdr.markForCheck();
     }
+  }
+
+  /** Selects the source that the address asks for and shows its place in the middle of the map. */
+  private openWanted(): void {
+    const id = this.wanted;
+    this.wanted = null;
+    if (!id || !this.rows.some((r) => r.id === id)) return;
+    this.selectedId = '';
+    this.select(id);
+    const place = this.selected?.place;
+    if (!place) return;
+    const base = { ...this.view, lat: place.lat, lon: place.lon };
+    const radius = Math.max(place.outerKm * 1.5, 250);
+    this.view = { ...base, worldPx: Math.max(300, Math.min(200000, (base.worldPx * base.height) / 2 / (radius * pixelsPerKm(base, place.lat)))) };
+    this.recompute();
   }
 
   async save(): Promise<void> {
@@ -360,21 +390,9 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // ---------------------------------------------------------------- map
 
-  private async loadLand(): Promise<void> {
-    try {
-      const res = await fetch('assets/place-date/europe.geojson');
-      const gj = await res.json();
-      const polys: number[][][][] = [];
-      for (const f of gj.features) {
-        const g = f.geometry;
-        const list = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
-        for (const p of list) polys.push(p);
-      }
-      this.land = polys;
-      this.drawLand();
-    } catch {
-      // the map still works without the outlines
-    }
+  private async loadOutlines(): Promise<void> {
+    this.land = await loadLand();
+    this.drawLand();
   }
 
   private onResize(): void {
@@ -413,40 +431,7 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private drawLand(): void {
-    const c = this.canvas?.nativeElement;
-    const ctx = c?.getContext('2d');
-    if (!c || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, this.view.width, this.view.height);
-    ctx.fillStyle = '#eceae1';
-    ctx.strokeStyle = '#b7b3a3';
-    ctx.lineWidth = 0.7;
-    // graticule every 5 degrees, lightly
-    ctx.strokeStyle = 'rgba(120,120,120,0.12)';
-    for (let lat = 30; lat <= 70; lat += 5) {
-      const a = project(this.view, lat, this.view.lon - 90);
-      const b = project(this.view, lat, this.view.lon + 90);
-      ctx.beginPath(); ctx.moveTo(0, a.y); ctx.lineTo(this.view.width, b.y); ctx.stroke();
-    }
-    for (let lon = -20; lon <= 40; lon += 5) {
-      const a = project(this.view, 75, lon);
-      const b = project(this.view, 25, lon);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    ctx.strokeStyle = '#b7b3a3';
-    for (const poly of this.land) {
-      ctx.beginPath();
-      for (const ring of poly) {
-        ring.forEach((pt, i) => {
-          const p = project(this.view, pt[1], pt[0]);
-          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-        });
-        ctx.closePath();
-      }
-      ctx.fill('evenodd');
-      ctx.stroke();
-    }
+    drawLand(this.canvas?.nativeElement, this.view, this.land);
   }
 
   private buildMarks(): void {
@@ -468,12 +453,22 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
       marks.push({
         id: r.id, sigle: r.sigle, x: c.x, y: c.y, rOuter, rCore, path, dotR, dotEdge: Math.max(0.5, 1.2 * dotScale),
         coreFrac: rOuter > 0 ? rCore / rOuter : 0,
+        peak: p.kind === 'point' ? 0.3 : Math.max(0.07, Math.min(0.22, 0.22 * Math.sqrt(50 / Math.max(rOuter, 1)))),
+        halo: false,
         kind: p.kind, state: this.matches.get(r.id) ?? 'core', selected, certainty: p.certainty,
         title: `${r.sigle}: ${describePlace(p)}${r.placeText ? ` (text: ${r.placeText})` : ''}`,
       });
     }
-    // the selected mark is drawn last, on top
-    marks.sort((a, b) => Number(a.selected) - Number(b.selected));
+    // large circles first, so that the dots of smaller ones lie on top; the selected mark is drawn last
+    marks.sort((a, b) => Number(a.selected) - Number(b.selected) || b.rOuter - a.rOuter);
+    const rank = (m: Mark) => (m.selected ? 3 : m.state === 'core' ? 2 : m.state === 'outer' ? 1 : 0);
+    const spot = (m: Mark) => m.path ?? [m.x, m.y, m.rOuter].map(Math.round).join(' ');
+    const owners = new Map<string, Mark>();
+    for (const m of marks) {
+      const owner = owners.get(spot(m));
+      if (!owner || rank(m) > rank(owner)) owners.set(spot(m), m);
+    }
+    for (const m of owners.values()) m.halo = true;
     this.marks = marks;
     this.buildAreaHandles();
     this.buildDraft();

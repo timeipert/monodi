@@ -21,6 +21,8 @@ const sources = [
   src(5, 'Aq1', '', 'Aquitanien', 'um 1100'),
   src(6, 'Aq2', '', 'Aquitaine', 'um 1120'),
 ];
+// ids as imports make them, with spaces and brackets: the soft fill of a circle must not be named after them
+sources[3].id = 'Nfr 3 (copy)';
 
 let step = '';
 const problems = [];
@@ -68,6 +70,12 @@ try {
   expect((await page.$$('.mark')).length === 6, 'six marks on the map');
   expect((await page.$$('.tl-row')).length === 6, 'six bars on the time axis');
 
+  const brokenFills = await page.$$eval('circle.halo', (cs) => cs.filter((c) => {
+    const id = /^url\(#([\w-]+)\)$/.exec(c.getAttribute('fill') ?? '')?.[1];
+    return !id || !document.getElementById(id);
+  }).length);
+  expect((await page.$$('circle.halo')).length > 0 && brokenFills === 0, 'every soft fill refers to its gradient (else it is painted black): ' + brokenFills + ' broken');
+
   step = '2 accept all';
   // 2. accept all, save, and look at what is stored
   await page.click('[data-testid=lab-accept-all]');
@@ -81,7 +89,7 @@ try {
   expect(lim.custom?.datierung_edtf === '1171/1205' && lim.custom?.datierung_edtf_core === '1176/1200', 'Limoges date: ' + JSON.stringify(lim.custom));
   expect(lim.herkunftsort === 'Limoges (Saint-Martial)' && lim.datierung === 'Ende 12. Jh.', 'free text must stay unchanged');
   expect(/^http:\/\/www\.wikidata\.org\/entity\/Q\d+$/.test(lim.custom?.herkunft_wikidata ?? ''), 'Limoges Wikidata URI: ' + JSON.stringify(lim.custom));
-  const nfr = stored.find((s) => s.id === 'src3');
+  const nfr = stored.find((s) => s.id === 'Nfr 3 (copy)');
   expect(nfr.custom?.herkunft_geo_kind === 'region' && nfr.custom?.datierung_edtf === '../1350', 'Nordfrankreich: ' + JSON.stringify(nfr.custom));
   expect(!stored.find((s) => s.id === 'src4').custom?.herkunft_geo, 'Atlantis must stay without a place');
 
@@ -280,6 +288,18 @@ try {
   expect(byYear.includes('Reg') && !byYear.includes('Koe'), 'a year finds the sources dated around it: ' + byYear);
   const byCentury = await search('13. Jh.');
   expect(byCentury.includes('Reg') && byCentury.includes('Koe'), 'a century finds its sources: ' + byCentury);
+
+  // 12. the source page shows the reading under place and date, with a small map and a link to the map view
+  step = '12 source page';
+  await page.goto(BASE + '/#/source/src2', { waitUntil: 'networkidle0' });
+  await page.waitForSelector('.source-header-right button', { timeout: 15000 });
+  await page.click('.source-header-right button');
+  await page.waitForSelector('[data-testid=spd-place]', { timeout: 10000 });
+  expect((await text('[data-testid=spd-place]')).startsWith('Regensburg'), 'the source page reads the place: ' + await text('[data-testid=spd-place]'));
+  expect((await page.$('[data-testid=mini-map]')) !== null, 'the source page shows a small map');
+  await page.click('[data-testid=spd-map-link]');
+  await page.waitForSelector('g.mark.sel', { timeout: 15000 });
+  expect((await page.$eval('g.mark.sel', (g) => g.getAttribute('data-sigle'))) === 'Reg', 'the link selects the source on the map');
 } catch (e) {
   problems.push(`${step}: ${String(e).split('\n')[0]}`);
   if (process.env.LAB_SHOT) await page.screenshot({ path: process.env.LAB_SHOT, fullPage: true });

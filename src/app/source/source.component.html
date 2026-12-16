@@ -136,6 +136,9 @@
                 <button class="btn btn-outline-secondary btn-sm" type="button" (click)="addToSettings('herkunftsinstitution', source.herkunftsinstitution)" title="Add to list"><i class="bi bi-plus"></i></button>
               </div>
             </div>
+            <div class="meta-field meta-field--wide">
+              <app-source-place-date [source]="source" (changed)="saveStructured()"></app-source-place-date>
+            </div>
             <div class="meta-field">
               <label class="meta-label">Order Tradition</label>
               <div class="input-group input-group-sm">

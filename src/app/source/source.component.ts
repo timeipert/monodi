@@ -312,11 +312,26 @@ export class SourceComponent implements OnInit, HasChanges {
     }
   }
 
+  private saveAgain = false;
+
+  /** Saves a value that a button set. A save that is running would ignore the request, so it is repeated afterwards. */
+  saveStructured(): void {
+    if (this.isSaving) this.saveAgain = true;
+    else this.save();
+  }
+
+  private saveDone(): void {
+    this.isSaving = false;
+    if (!this.saveAgain) return;
+    this.saveAgain = false;
+    this.save();
+  }
+
   create(): void {
     if (this.user && this.source && !this.isSaving) {
       this.isSaving = true;
       this.api.createSource(this.user.token, this.source).pipe(
-        finalize(() => { this.isSaving = false; })
+        finalize(() => this.saveDone())
       ).subscribe({
         next: res => {
           switch (res.kind) {
@@ -338,7 +353,7 @@ export class SourceComponent implements OnInit, HasChanges {
     if (this.user && this.source && this.source.id && !this.isSaving) {
       this.isSaving = true;
       this.api.updateSource(this.user.token, this.source).pipe(
-        finalize(() => { this.isSaving = false; })
+        finalize(() => this.saveDone())
       ).subscribe({
         next: res => {
           switch (res.kind) {

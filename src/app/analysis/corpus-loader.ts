@@ -3,6 +3,8 @@ import { extractFeatures, digestsOf } from '@monodi/core/analysis';
 import type { ChantFeatures, Corpus, DocDigests, DocInfo } from '@monodi/core/analysis';
 import { APIService, Document, Source } from '../api.service';
 import { NotesStore } from '../notes-store';
+import { centuryText, readingOf } from '../place-date/list-reading';
+import { FIELDS } from '../place-date/lab-data';
 
 /** The corpus as the methods read it, with the digests that fingerprint it. */
 export interface LoadedCorpus {
@@ -26,9 +28,24 @@ export function docInfoOf(doc: Document, source: Source | undefined): DocInfo {
   const fields: Record<string, string> = {};
   for (const k of DOC_FIELDS) { const v = String(doc[k] ?? '').trim(); if (v) fields[`doc:${k}`] = v; }
   if (source) for (const k of SOURCE_FIELDS) { const v = String(source[k] ?? '').trim(); if (v) fields[`src:${k}`] = v; }
+  if (source) Object.assign(fields, placeDateFields(source));
   for (const [k, v] of Object.entries(doc.custom ?? {})) { const t = String(v ?? '').trim(); if (t) fields[`custom:${k}`] = t; }
   const label = (doc.dokumenten_id || doc.textinitium || doc.id).trim();
   return { id: doc.id, sourceId: doc.quelle_id, sigle: source?.quellensigle ?? '', label, fields };
+}
+
+/**
+ * Grouping fields from the structured place and date of the source, or from the reading of their texts. The stored
+ * values themselves are kept as one hidden field, so that a result grouped by them is marked when they are edited.
+ */
+function placeDateFields(source: Source): Record<string, string> {
+  const fields: Record<string, string> = {};
+  const { place, date } = readingOf(source);
+  if (place?.label) fields['read:place'] = place.label;
+  if (date) fields['read:century'] = centuryText(date);
+  const stored = [FIELDS.geo, FIELDS.geoLabel, FIELDS.dateCore].map((key) => source.custom?.[key] ?? '');
+  if (stored.some(Boolean)) fields['stored:place-date'] = stored.join('|');
+  return fields;
 }
 
 const EMPTY: ChantFeatures = { pitches: [], sylStart: [], sylLen: [], sylText: [], words: [], neumeStart: [], wordStart: [], wordEnd: [], accidentals: 0 };

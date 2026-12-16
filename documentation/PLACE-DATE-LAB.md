@@ -1,6 +1,6 @@
 # Place-and-date lab (experimental)
 
-State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms; after #114, the URI in the MEI header and the dataset RDF. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
+State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms; after #114, the URI in the MEI header and the dataset RDF (#115), then the block on the source page, the two fields of the Analysis page and the lighter circles. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
 
 ## What it is for
 
@@ -169,6 +169,26 @@ loaded in the list):
 - **Search field**: words are compared with the row as before; a year ("1190", "1150-1250") also matches by the date's
   limits; a short phrase that is a place finds sources by their place even if the text spells it otherwise ("Ratisbona"
   finds Regensburg); a phrase with a century word ("11. Jh.", "s. XII") matches by date.
+
+## Elsewhere in the app
+
+Since 2026-12-16 the reading is also used outside the views of the page *Sources*:
+
+- **Source page**, panel *Edit metadata* (`place-date/source-place-date.component.ts`). Under the typed place and date
+  stands how they are read, with a small map (`place-mini-map.component.ts`). *Store* writes the reading as the
+  structured fields of the source (see "What is stored"; only stored values reach the exports), *Remove* deletes them,
+  *Correct on the map* opens the map and time view with this source selected (`#/sources?view=lab&source=<id>`). When
+  the text is changed after a reading was stored from it, the block shows the newer reading and offers *Update*.
+- **Analysis** page: two more fields to group chants by and to leave chants out by, *Century (read from dating)* and
+  *Place (read)* (`analysis/corpus-loader.ts`). "12. Jh.", "s. XII" and "Ende 12. Jh." are one group, so are "St.
+  Gallen" and "Sankt Gallen"; a span across two centuries is its own group ("12th–13th century"). A stored analysis
+  result is marked as changed when a stored value of a source is edited; a change of the reading rules alone marks
+  nothing (`packages/core/src/analysis/fingerprint.ts`).
+
+**Circles on the map.** A vague region is a light fill that is fainter the larger it is, with a hollow dot at its
+centre (an exact place has a full dot); the outline shows for the mark under the pointer and the selected one. Marks at
+the same spot share one fill. Open, state 2026-12-16, not built: a facet for century and region in the results of the
+page *Search*. Owner: project owner.
 
 ## Places from Wikidata
 

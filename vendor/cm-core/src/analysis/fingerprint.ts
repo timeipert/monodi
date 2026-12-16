@@ -55,7 +55,10 @@ export function digestText(f: ChantFeatures): string {
 }
 
 export function digestMeta(info: DocInfo): string {
-  return hashString(stableStringify({ s: info.sourceId, g: info.sigle, l: info.label, f: info.fields }));
+  // `read:` fields are computed from other fields of the list; counting them would mark every stored result as
+  // changed when the reading rules of the app change
+  const fields = Object.fromEntries(Object.entries(info.fields).filter(([key]) => !key.startsWith('read:')));
+  return hashString(stableStringify({ s: info.sourceId, g: info.sigle, l: info.label, f: fields }));
 }
 
 export function digestsOf(f: ChantFeatures, info: DocInfo): DocDigests {
