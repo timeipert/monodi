@@ -16,6 +16,7 @@
  * | `herkunft_geo_cert` | `high`, `medium`, `low` | TEI `@cert` values |
  * | `herkunft_geo_label` | name of the place | – |
  * | `herkunft_geo_by` | `parser` (read from the text) or `hand` (set on the map) | – |
+ * | `herkunft_wikidata` | Wikidata URI of the place, `http://www.wikidata.org/entity/Q70`, if the place has an item | Wikidata, Linked Data |
  * | `datierung_edtf` | outer limits as interval, `1171/1205`, `../1350` | EDTF (ISO 8601-2) |
  * | `datierung_edtf_core` | likely span, `1176/1200` | EDTF |
  * | `datierung_cert` | `high`, `medium`, `low` | TEI `@cert` values |
@@ -26,6 +27,7 @@ import type { Source } from '../api.service';
 import { FuzzyDate, DateCertainty, DatePrecision, coreToEdtf, fromEdtf, overlapWithWindow, parseDate, toEdtf } from './date-parse';
 import { FuzzyPlace, PlaceCertainty, overlapWithCircle, parseGeoUri, polygonFromGeoJson, polygonToGeoJson, toGeoUri } from './geo';
 import { PlaceParse, parsePlace } from './place-parse';
+import { wikidataId, wikidataUri } from './wikidata';
 import type { RegionDef } from './region-library';
 
 export const FIELDS = {
@@ -37,6 +39,7 @@ export const FIELDS = {
   geoCert: 'herkunft_geo_cert',
   geoLabel: 'herkunft_geo_label',
   geoBy: 'herkunft_geo_by',
+  wikidata: 'herkunft_wikidata',
   dateOuter: 'datierung_edtf',
   dateCore: 'datierung_edtf_core',
   dateCert: 'datierung_cert',
@@ -77,6 +80,7 @@ export function storedPlace(custom: Record<string, string> | undefined): FuzzyPl
     lat: geo.lat, lon: geo.lon, coreKm: polygon ? 0 : coreKm, outerKm: Math.max(geo.uncertaintyKm, coreKm), kind,
     certainty: certOf(custom?.[FIELDS.geoCert]), label: custom?.[FIELDS.geoLabel] ?? '',
     ...(polygon ? { polygon, regionId: custom?.[FIELDS.regionId] || undefined } : {}),
+    ...(wikidataId(custom?.[FIELDS.wikidata]) ? { wikidata: wikidataId(custom?.[FIELDS.wikidata]) } : {}),
   };
 }
 
@@ -136,7 +140,7 @@ export function buildRows(sources: Source[], library: RegionDef[] = []): LabRow[
 
 /** `custom.<field>` patch entries (the key form `updateSourcesMetadata` takes) for a place. `null` clears all fields. */
 export function placePatch(place: FuzzyPlace | null, by: 'parser' | 'hand'): Record<string, string> {
-  const keys = [FIELDS.geo, FIELDS.geoCore, FIELDS.geoKind, FIELDS.geoShape, FIELDS.regionId, FIELDS.geoCert, FIELDS.geoLabel, FIELDS.geoBy];
+  const keys = [FIELDS.geo, FIELDS.geoCore, FIELDS.geoKind, FIELDS.geoShape, FIELDS.regionId, FIELDS.geoCert, FIELDS.geoLabel, FIELDS.geoBy, FIELDS.wikidata];
   const out: Record<string, string> = {};
   if (!place) {
     for (const k of keys) out['custom.' + k] = '';
@@ -150,6 +154,7 @@ export function placePatch(place: FuzzyPlace | null, by: 'parser' | 'hand'): Rec
   out['custom.' + FIELDS.geoCert] = place.certainty;
   out['custom.' + FIELDS.geoLabel] = place.label;
   out['custom.' + FIELDS.geoBy] = by;
+  out['custom.' + FIELDS.wikidata] = place.wikidata ? wikidataUri(place.wikidata) : '';
   return out;
 }
 

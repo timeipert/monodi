@@ -80,6 +80,7 @@ try {
   expect(lim.custom?.herkunft_geo_kind === 'point' && lim.custom?.herkunft_geo_by === 'parser', 'Limoges kind/by');
   expect(lim.custom?.datierung_edtf === '1171/1205' && lim.custom?.datierung_edtf_core === '1176/1200', 'Limoges date: ' + JSON.stringify(lim.custom));
   expect(lim.herkunftsort === 'Limoges (Saint-Martial)' && lim.datierung === 'Ende 12. Jh.', 'free text must stay unchanged');
+  expect(/^http:\/\/www\.wikidata\.org\/entity\/Q\d+$/.test(lim.custom?.herkunft_wikidata ?? ''), 'Limoges Wikidata URI: ' + JSON.stringify(lim.custom));
   const nfr = stored.find((s) => s.id === 'src3');
   expect(nfr.custom?.herkunft_geo_kind === 'region' && nfr.custom?.datierung_edtf === '../1350', 'Nordfrankreich: ' + JSON.stringify(nfr.custom));
   expect(!stored.find((s) => s.id === 'src4').custom?.herkunft_geo, 'Atlantis must stay without a place');
@@ -134,9 +135,13 @@ try {
   expect(koeStored.herkunftsort === 'Köln', 'free text must stay unchanged');
   expect(koeStored.custom?.datierung_edtf === '1250/1275', 'date of Koe kept: ' + koeStored.custom?.datierung_edtf);
 
+  // the editor keeps the rarely used fields under "Details"; the tests open them
+  const openMore = () => page.$$eval('details.ed-more', (ds) => ds.forEach((d) => { d.open = true; }));
+
   step = '6 the date editor';
   // 6. the date editor: pick a century and part, and see EDTF and TEI
   const pick = (sel, label) => page.evaluate((s, l) => { const el = document.querySelector(s); const o = [...el.options].find((x) => x.textContent.trim() === l); el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true })); }, sel, label);
+  await openMore();
   await pick('[data-testid=ed-century]', '12th');
   await pick('[data-testid=ed-part]', 'end (ex.)');
   await page.click('[data-testid=ed-set]');
@@ -158,8 +163,9 @@ try {
   await page.mouse.move(v0.x + 25, v0.y + 12, { steps: 6 });
   await page.mouse.up();
   expect((await page.$$('[data-testid=vertex-handle]')).length === 32, 'dragging a corner keeps the number of corners');
+  await openMore();
   await page.type('[data-testid=lib-name]', 'Aquitanien');
-  await page.$eval('[data-testid=lib-form] input[placeholder^="Aquitaine,"]', (e) => { e.value = 'Aquitaine'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.$eval('.ed-more input[placeholder^="Aquitaine,"]', (e) => { e.value = 'Aquitaine'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.click('[data-testid=lib-save]');
   await page.waitForFunction(() => document.querySelector('[data-testid=lab-library-toggle]')?.textContent.includes('(1)'), { timeout: 5000 });
   // the second source says "Aquitaine" and has the rough circle stored: the table offers the newer reading, the same sharp area
@@ -234,6 +240,46 @@ try {
   await page.$eval('[data-testid=place-input]', (e) => { e.value = 'Toulouse'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => /Toulouse \(point/.test(document.body.textContent), { timeout: 8000 });
+  // Wikidata search: only the button asks; the answers are made up here, so the test sends nothing
+  step = 'wikidata search';
+  const asked = [];
+  const answer = (req) => {
+    const url = req.url();
+    if (!url.startsWith('https://www.wikidata.org/')) return void req.continue();
+    asked.push(url);
+    const body = url.includes('wbsearchentities') ? { search: [{ id: 'Q1' }] } : { entities: { Q1: {
+      labels: { en: { value: 'Test Atlantis' } }, descriptions: { en: { value: 'a made-up town' } }, sitelinks: {},
+      claims: { P625: [{ mainsnak: { datavalue: { value: { latitude: 47, longitude: 8 } } } }] } } } };
+    void req.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+  };
+  await page.setRequestInterception(true);
+  page.on('request', answer);
+  await page.$eval('[data-testid=place-input]', (e) => { e.value = 'möglicherweise Atlantis'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  expect(asked.length === 0, 'typing must not ask Wikidata');
+  await page.click('[data-testid=wd-search]');
+  await page.waitForSelector('[data-testid=wd-results] button', { timeout: 8000 });
+  expect(asked[0]?.includes('search=Atlantis&'), 'searched name: ' + asked[0]);
+  await page.click('[data-testid=wd-results] button');
+  await openMore();
+  await page.waitForFunction(() => document.querySelector('[data-testid=place-label]')?.value === 'Test Atlantis', { timeout: 8000 });
+  page.off('request', answer);
+  await page.setRequestInterception(false);
+
+  // 11. the list reads places and dates too: a name that is not in the text still finds the source, and so does a year
+  step = '11 list search';
+  await page.goto(BASE + '/#/sources', { waitUntil: 'networkidle0' });
+  const listSigles = () => page.$$eval('table tbody tr td.siglum', (tds) => tds.map((t) => t.textContent.trim()));
+  const search = async (q) => {
+    await page.$eval('.sources-search', (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, q);
+    await new Promise((r) => setTimeout(r, 300));
+    return listSigles();
+  };
+  const byName = await search('Ratisbona');
+  expect(byName.length === 1 && byName[0] === 'Reg', 'a Latin name finds Regensburg: ' + byName);
+  const byYear = await search('1290');
+  expect(byYear.includes('Reg') && !byYear.includes('Koe'), 'a year finds the sources dated around it: ' + byYear);
+  const byCentury = await search('13. Jh.');
+  expect(byCentury.includes('Reg') && byCentury.includes('Koe'), 'a century finds its sources: ' + byCentury);
 } catch (e) {
   problems.push(`${step}: ${String(e).split('\n')[0]}`);
   if (process.env.LAB_SHOT) await page.screenshot({ path: process.env.LAB_SHOT, fullPage: true });

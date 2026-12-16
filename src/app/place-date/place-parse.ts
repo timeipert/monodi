@@ -17,7 +17,7 @@
 
 import { areaFromRing, destination, enclosingCircle, distanceKm, parseCoordinates, polygonCentroid, FuzzyPlace, PlaceCertainty } from './geo';
 import { RegionDef, chooseRegion, libraryIndex } from './region-library';
-import { ALIAS_INDEX, GazetteerEntry, MAX_ALIAS_WORDS, norm } from './gazetteer';
+import { ALIAS_INDEX, GazetteerEntry, MAX_ALIAS_WORDS, key } from './gazetteer';
 
 export interface PlaceMatch {
   entry: GazetteerEntry;
@@ -109,7 +109,7 @@ function libraryEntry(def: RegionDef): GazetteerEntry {
 
 /** All gazetteer names in the text, left to right, longest name first at each position. */
 export function findMatches(text: string, opts: ParseOptions = {}): { matches: PlaceMatch[]; tokens: string[] } {
-  const tokens = norm(text).split(' ').filter(Boolean);
+  const tokens = key(text).split(' ').filter(Boolean);
   const lib = opts.library?.length ? libraryIndex(opts.library) : null;
   const lookup = (alias: string): GazetteerEntry | undefined => {
     const defs = lib?.get(alias);
@@ -193,7 +193,7 @@ export function parsePlace(input: string, opts: ParseOptions = {}): PlaceParse |
     if (near) {
       return finish({ lat: m.entry.lat, lon: m.entry.lon, coreKm: NEAR_CORE_KM, outerKm: NEAR_OUTER_KM, kind: 'region', certainty: worst(cert, 'medium'), label: `near ${m.entry.name}` }, 'near-city', [m]);
     }
-    return finish({ lat: m.entry.lat, lon: m.entry.lon, coreKm: 0, outerKm: CITY_OUTER_KM, kind: 'point', certainty: cert, label: m.entry.name }, 'city', [m]);
+    return finish({ lat: m.entry.lat, lon: m.entry.lon, coreKm: 0, outerKm: CITY_OUTER_KM, kind: 'point', certainty: cert, label: m.entry.name, ...(m.entry.wikidata ? { wikidata: m.entry.wikidata } : {}) }, 'city', [m]);
   }
 
   if (distinctPoints.length > 1) {
@@ -211,7 +211,8 @@ export function parsePlace(input: string, opts: ParseOptions = {}): PlaceParse |
       return finish(areaFromRing(m.entry.polygon, m.entry.name, m.entry.fromPack ? 'medium' : 'high', m.entry.regionId), 'library-region', [m]);
     }
     const c = regionCircle(m);
-    return finish({ ...c, kind: 'region', certainty: 'medium', rough: true, label: m.compass ? `${COMPASS_LABEL(m.compass)} ${m.entry.name}` : m.entry.name }, m.compass ? 'compass-region' : 'region', [m]);
+    // "Nordfrankreich" is not France: only a region named without a compass word is the item
+    return finish({ ...c, ...(m.entry.wikidata && !m.compass ? { wikidata: m.entry.wikidata } : {}), kind: 'region', certainty: 'medium', rough: true, label: m.compass ? `${COMPASS_LABEL(m.compass)} ${m.entry.name}` : m.entry.name }, m.compass ? 'compass-region' : 'region', [m]);
   }
 
   // several regions: the circle that holds all of them

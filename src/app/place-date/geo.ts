@@ -42,6 +42,10 @@ export interface FuzzyPlace {
   regionId?: string;
   /** The place is a rough circle from the built-in gazetteer for a region; a drawn outline would be better. */
   rough?: boolean;
+  /** Wikidata item of the place (`Q70` is Bern), when it is known. */
+  wikidata?: string;
+  /** Where the item was attached, while the place is edited; not stored. */
+  wikidataAt?: LatLon;
 }
 
 const EARTH_RADIUS_KM = 6371.0088;

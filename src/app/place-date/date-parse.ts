@@ -162,8 +162,8 @@ const MONTHS: Record<string, number> = {
 };
 
 const PART_WORDS: [RegExp, PartName][] = [
-  [/\b(?:anfang|beginn|beginning|begin|early|debut|inizio|in|fruh\w*)\b(?:\s+des|\s+of\s+the|\s+du)?/, 'beginning'],
-  [/\b(?:ende|schluss|late|end|fin|fine|ex|spat\w*)\b(?:\s+des|\s+of\s+the|\s+du)?/, 'end'],
+  [/\b(?:anfang|beginn|beginnend\w*|beginning|begin|early|debut|inizio|in|fruh\w*)\b(?:\s+des|\s+of\s+the|\s+du)?/, 'beginning'],
+  [/\b(?:ende|schluss|ausgehend\w*|late|end|fin|fine|ex|spat\w*)\b(?:\s+des|\s+of\s+the|\s+du)?/, 'end'],
   [/\b(?:mitte|middle|mid|milieu|med|medio)\b(?:\s+des|\s+of\s+the|\s+du)?/, 'middle'],
   [/\b(?:1\.?\s*(?:halfte|half)|erste\s+halfte|first\s+half|premiere\s+moitie|1\s*\/\s*2|1st\s+half)\b/, 'first-half'],
   [/\b(?:2\.?\s*(?:halfte|half)|zweite\s+halfte|second\s+half|seconde\s+moitie|deuxieme\s+moitie|2nd\s+half)\b/, 'second-half'],
@@ -195,6 +195,24 @@ function centuryDate(c: number, part: PartName, text: string, rule: string, circ
     latest: Math.min(cTo + (part === 'whole' ? 0 : blur), p.coreTo + blur),
     circa, certainty: part === 'whole' ? (circa ? 'medium' : 'high') : 'medium', rule, text,
   });
+}
+
+/** What ends one statement and begins another: a part word on the far side of it belongs to the other statement. */
+const STATEMENT_BREAK = /[,;()]|\b(?:und|oder|bis|mit|and|or)\b|\s-\s/;
+
+/**
+ * The part of the century named next to one century number: in front of it ("Ende 12. Jh.") or else behind it
+ * ("12. Jh Ende", "13. Jh 2. Viertel"), never beyond the neighbouring statement.
+ */
+function partAround(t: string, from: number, to: number): PartName {
+  const before = t.slice(0, from).split(STATEMENT_BREAK).pop() ?? '';
+  // only the words since the previous number of a century: "11. Jh Ende 12. Jh" has "Ende" for the 12th
+  const own = before.split(/(?:jh|jhd|jahrhunderts?|century)\.?/).pop() ?? '';
+  const front = partIn(own);
+  if (front !== 'whole') return front;
+  const after = t.slice(to).split(STATEMENT_BREAK)[0] ?? '';
+  // a number of a century behind the words means that they stand in front of that one
+  return /\b(?:1[0-9]|[89])\b|\b[xv]{1}[ivx]+\b/.test(after) ? 'whole' : partIn(after);
 }
 
 /** `13`, `xiii`, `13th`, `xiiie`, `xiii.` → 13. */
@@ -244,21 +262,60 @@ function centuryRules(t: string, text: string, circa: boolean): FuzzyDate | null
       const c = centuryNumber(raw);
       if (!c) continue;
       // "1250" is a year, not a century: a century has at most two digits
-      const around = t.slice(Math.max(0, (mm.index ?? 0) - 24), (mm.index ?? 0) + mm[0].length + 24);
-      let part = partIn(around);
+      const at = (mm.index ?? 0) + mm[0].indexOf(raw);
+      let part = partAround(t, at, (mm.index ?? 0) + mm[0].length);
       // medieval Latin notation: "XIII ex.", "XIII in.", "XIII med.", "XIII 1/2", "XIII 2/2"
       const suffix = t.slice((mm.index ?? 0) + mm[0].length, (mm.index ?? 0) + mm[0].length + 8);
       if (/^\s*ex\b/.test(suffix)) part = 'end';
       else if (/^\s*in\b/.test(suffix)) part = 'beginning';
       else if (/^\s*med\b/.test(suffix)) part = 'middle';
-      else if (/^\s*1\s*\/\s*2/.test(suffix) || /^\s*1\b(?!\d)/.test(suffix)) part = 'first-half';
-      else if (/^\s*2\s*\/\s*2/.test(suffix) || /^\s*2\b(?!\d)/.test(suffix)) part = 'second-half';
+      else if (/^\s*1\s*\/\s*2/.test(suffix) || /^\s*1(?![\d.])\b/.test(suffix)) part = 'first-half';
+      else if (/^\s*2\s*\/\s*2/.test(suffix) || /^\s*2(?![\d.])\b/.test(suffix)) part = 'second-half';
       best = centuryDate(c, part, text, part === 'whole' ? 'century' : 'century-part', circa);
       break;
     }
     if (best) return best;
   }
   return null;
+}
+
+/** "14 - beginning", "16 - first third": the century first, then the part (the form of the Cantus database). */
+function numberThenPart(t: string, text: string, circa: boolean): FuzzyDate | null {
+  const m = /^(\d{1,2})(?:st|nd|rd|th)?\s*-\s*([a-z ]+)$/.exec(t);
+  if (!m) return null;
+  const c = centuryNumber(m[1]);
+  const part = partIn(m[2]);
+  return c && part !== 'whole' ? centuryDate(c, part, text, 'century-part', circa) : null;
+}
+
+/** Whether one side of a two-sided statement says enough on its own to be read as a date of a century. */
+function isOwnSide(side: string): boolean {
+  return /\d|\b[ivx]{2,}\b/.test(side) && (partIn(side) !== 'whole' || CENTURY_HINT.test(side) || /\d{3}0er/.test(side));
+}
+
+/**
+ * Two statements joined to one span: "spätes 13./frühes 14. Jahrhundert", "Ende 11. oder Anfang 12. Jh.",
+ * "11. Jh – 12. Jh", "1360er Jahre bis Anfang 15. Jahrhundert". "12./13. Jh." is not of this kind: its first side says
+ * nothing on its own, and `centuryRules` reads it as the turn of the two centuries.
+ */
+function spanOfTwo(t: string, text: string, circa: boolean): FuzzyDate | null {
+  const bare = t.replace(/\([^)]*\)?/g, ' ').replace(/\s+/g, ' ').trim();
+  const sides = bare.split(/\s*(?:\/|-|\bbis\b|\boder\b|\bor\b|\bto\b)\s*/);
+  if (sides.length !== 2) return null;
+  // "spätes 13./frühes 14. Jahrhundert": the century word at the end holds for both sides
+  const left = !CENTURY_HINT.test(sides[0]) && partIn(sides[0]) !== 'whole' ? sides[0] + ' jh.' : sides[0];
+  const right = !CENTURY_HINT.test(sides[1]) && partIn(sides[1]) !== 'whole' ? sides[1] + ' jh.' : sides[1];
+  if (!isOwnSide(left) || !isOwnSide(right)) return null;
+  const read = (side: string): FuzzyDate | null => {
+    const d = /\b(\d{3})0er/.exec(side);
+    if (d) return mk({ coreFrom: +(d[1] + '0'), coreTo: +(d[1] + '0') + 9, precision: 'decade', rule: 'decade', text });
+    return centuryRules(side, text, circa);
+  };
+  const a = read(left);
+  const b = read(right);
+  if (!a || !b || a.coreFrom >= b.coreTo) return null;
+  const either = /\b(oder|or)\b/.test(bare);
+  return mk({ coreFrom: a.coreFrom, coreTo: b.coreTo, earliest: a.earliest, latest: b.latest, precision: 'span', rule: 'span-of-two', text, circa, certainty: either ? 'low' : 'medium' });
 }
 
 /**
@@ -268,7 +325,8 @@ function centuryRules(t: string, text: string, circa: boolean): FuzzyDate | null
 export function parseDate(input: string): FuzzyDate | null {
   const text = input.trim();
   if (!text) return null;
-  const t = normalizeText(text);
+  // catalogues misspell the German word for century often enough to read it anyway
+  const t = normalizeText(text).replace(/\bjah?rh?undert/g, 'jahrhundert');
   const circa = CIRCA_RE.test(' ' + t);
 
   // 1. exact day: 2024-03-12, 12.03.1250, 12 march 1250
@@ -280,6 +338,15 @@ export function parseDate(input: string): FuzzyDate | null {
   if (m && MONTHS[m[2]] && year(m[3])) return mk({ coreFrom: +m[3], coreTo: +m[3], earliest: +m[3], latest: +m[3], precision: 'day', rule: 'd-month-y', text, circa, certainty: 'high' });
   m = /\b([a-z]+)\.?\s+(\d{3,4})\b/.exec(t);
   if (m && MONTHS[m[1]] && year(m[2])) return mk({ coreFrom: +m[2], coreTo: +m[2], earliest: +m[2], latest: +m[2], precision: 'month', rule: 'month-y', text, circa, certainty: 'high' });
+
+  const twoSided = numberThenPart(t, text, circa) ?? spanOfTwo(t, text, circa);
+  if (twoSided) return twoSided;
+
+  // "1420-1430er Jahre": a span of decades
+  m = /\b(\d{3})0\s*(?:-|\/|bis)\s*(\d{3})0er\b/.exec(t);
+  if (m && year(m[1] + '0') && year(m[2] + '0')) {
+    return mk({ coreFrom: +(m[1] + '0'), coreTo: +(m[2] + '0') + 9, precision: 'span', rule: 'decades', text, circa, certainty: circa ? 'medium' : 'high' });
+  }
 
   // centuries first when the text names a part of a century or no year ("Ende 12. Jh. (nach 1170?)"), else years first
   const hasYear = /\b\d{3,4}\b/.test(t);

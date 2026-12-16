@@ -14,6 +14,9 @@
  * for a larger list; see the open points in `documentation/PLACE-DATE-LAB.md`.
  */
 
+import { WIKIDATA_IDS } from './gazetteer-ids';
+import { WIKIDATA_PLACES } from './gazetteer-wikidata';
+
 export interface GazetteerEntry {
   /** Stable id, the first alias written in ASCII (`st-gallen`). */
   id: string;
@@ -38,6 +41,8 @@ export interface GazetteerEntry {
   regionId?: string;
   /** The outline comes from an atlas pack, a scholar's reading of the boundaries: certainty medium instead of high. */
   fromPack?: boolean;
+  /** Wikidata item of the place (`Q70`), for entries that were taken from Wikidata. */
+  wikidata?: string;
 }
 
 /** Same rules as `normalizeText` of the date module; repeated here so that both modules stay independent. */
@@ -50,6 +55,18 @@ export function norm(s: string): string {
     .replace(/[-–—_/|\\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Saint words in the many spellings of the catalogues: "St.", "Sankt", "S.", "Saint", "Sainte", "Sint", "San", "Santo".
+ * They all stand for one word, so that "Sankt Lambrecht", "St. Lambrecht" and "S. Lambrecht" are one name. The Latin
+ * genitives ("sancti galli") are names of their own and stay as they are.
+ */
+const SAINT_WORDS = new Set(['st', 'sankt', 'sant', 'saint', 'sainte', 'sint', 'san', 'santo', 'santa', 'sao', 's']);
+
+/** `norm` with every saint word written `st`; the key of the alias index and of the tokens that are looked up in it. */
+export function key(s: string): string {
+  return norm(s).split(' ').map((w) => (SAINT_WORDS.has(w) ? 'st' : w)).join(' ');
 }
 
 // name | country | lat | lon | aliases (comma separated; `~` in front marks a weak alias)
@@ -108,6 +125,14 @@ Melk|AT|48.228|15.333|melk,medelicum,mellicum
 St. Florian|AT|48.204|14.379|st florian,sankt florian,saint florian,sancti floriani
 Kremsmünster|AT|48.054|14.131|kremsmunster,kremsmuenster,cremifanum
 Admont|AT|47.573|14.460|admont,admuntia
+St. Lambrecht|AT|47.067|14.317|st lambrecht,sancti lambrecti,stift st lambrecht
+St. Paul im Lavanttal|AT|46.702|14.866|st paul im lavanttal,st paul lavanttal,sancti pauli in valle lavantina,st paul in carinthia
+St. Pölten|AT|48.205|15.627|st polten,sancti hippolyti,traiskirchen st hippolyt
+St. Blasien|DE|47.760|8.125|st blasien,sancti blasii,blasien
+St. Georgen im Schwarzwald|DE|48.126|8.331|st georgen im schwarzwald,st georgen schwarzwald,sancti georgii in nigra silva
+Sint-Truiden|BE|50.817|5.187|st truiden,st trond,saint trond,sancti trudonis,truiden
+St. Riquier|FR|50.133|1.945|st riquier,centula,sancti richarii,saint riquier
+San Gimignano|IT|43.468|11.043|st gimignano,san gimignano
 Seckau|AT|47.280|14.780|seckau,seccovia
 Göttweig|AT|48.375|15.330|gottweig,goettweig,gottwicum
 Zwettl|AT|48.607|15.169|zwettl,zwetl
@@ -133,7 +158,7 @@ Saint-Omer|FR|50.748|2.260|saint omer,st omer,sint omaars,saint bertin,sithiu
 Corbie|FR|49.908|2.511|corbie,corbeia
 Amiens|FR|49.894|2.296|amiens,ambianum,samarobriva
 Beauvais|FR|49.430|2.081|beauvais,bellovacum
-Chartres|FR|48.447|1.488|chartres,carnotum,autricum
+Chartres|FR|48.447|1.488|chartres,chatres,carnotum,autricum
 Fleury|FR|47.810|2.311|fleury,saint benoit sur loire,st benoit sur loire,floriacum,fleury saint benoit,s benedicti floriacensis
 Orléans|FR|47.903|1.909|orleans,aurelianum,aurelianensis
 Sens|FR|48.197|3.283|~sens,senones,agedincum
@@ -277,6 +302,8 @@ Toskana|IT|43.4|11.1|100|0|toskana,tuscany,toscana,toscane,tuscia
 Venetien|IT|45.5|11.8|100|0|venetien,veneto,venetia
 Emilia|IT|44.6|10.8|90|0|emilia,emilia romagna,emilien,romagna
 Latium|IT|41.9|12.8|80|0|latium,lazio
+Zypern|CY|35.000|33.200|110|0|zypern,cyprus,chypre,cipro,cyprus island
+Limousin|FR|45.700|1.600|90|0|limousin,lemosin,lemosinum
 Sizilien|IT|37.6|14.2|170|0|sizilien,sicily,sicilia,sicile
 Apulien|IT|41.0|16.5|120|0|apulien,puglia,apulia,pouilles
 Katalonien|ES|41.8|1.7|130|0|katalonien,catalonia,catalunya,catalogne,cataluna
@@ -290,16 +317,16 @@ Mitteleuropa|DE|49.0|12.0|700|0|mitteleuropa,central europe,europe centrale
 function parsePoint(line: string): GazetteerEntry {
   const [name, country, lat, lon, aliasText] = line.split('|');
   const raw = aliasText.split(',').map((a) => a.trim()).filter(Boolean);
-  const weakNames = raw.filter((a) => a.startsWith('~')).map((a) => norm(a.slice(1)));
-  const aliases = [...new Set([norm(name), ...raw.map((a) => norm(a.replace(/^~/, '')))])].filter(Boolean);
+  const weakNames = raw.filter((a) => a.startsWith('~')).map((a) => key(a.slice(1)));
+  const aliases = [...new Set([key(name), ...raw.map((a) => key(a.replace(/^~/, '')))])].filter(Boolean);
   // an entry is weak when its own name is an ordinary word (`~apt`); weak aliases of an entry with a safe name do not count
-  const weak = weakNames.includes(norm(name));
+  const weak = weakNames.includes(key(name));
   return { id: slug(name), name, kind: 'point', lat: +lat, lon: +lon, radiusKm: 0, country, aliases, directional: false, weak };
 }
 
 function parseRegion(line: string): GazetteerEntry {
   const [name, country, lat, lon, radius, directional, aliasText] = line.split('|');
-  const aliases = [...new Set([norm(name), ...aliasText.split(',').map((a) => norm(a))])].filter(Boolean);
+  const aliases = [...new Set([key(name), ...aliasText.split(',').map((a) => key(a))])].filter(Boolean);
   return { id: slug(name), name, kind: 'region', lat: +lat, lon: +lon, radiusKm: +radius, country, aliases, directional: directional === '1', weak: false };
 }
 
@@ -309,7 +336,22 @@ function slug(name: string): string {
 
 const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 
-export const GAZETTEER: GazetteerEntry[] = [...lines(POINTS).map(parsePoint), ...lines(REGIONS).map(parseRegion)];
+/** A line of `gazetteer-wikidata.ts`: name | latitude | longitude | Wikidata item | names. */
+function parseWikidata(line: string): GazetteerEntry {
+  const [name, lat, lon, qid, aliasText] = line.split('|');
+  const aliases = [...new Set([key(name), ...aliasText.split(',').map((a) => key(a))])].filter(Boolean);
+  return { id: slug(name), name, kind: 'point', lat: +lat, lon: +lon, radiusKm: 0, country: '', aliases, directional: false, weak: false, ...(qid ? { wikidata: qid } : {}) };
+}
+
+// the hand-written entries come first: where two entries share a name, the first wins
+export const GAZETTEER: GazetteerEntry[] = [...lines(POINTS).map(parsePoint), ...lines(REGIONS).map(parseRegion), ...lines(WIKIDATA_PLACES).map(parseWikidata)];
+
+// the Wikidata items of the hand-written entries are kept in a file of their own
+const ITEMS = new Map(lines(WIKIDATA_IDS).map((l) => l.split('|') as [string, string]));
+for (const e of GAZETTEER) {
+  const item = e.wikidata ?? ITEMS.get(e.name);
+  if (item) e.wikidata = item;
+}
 
 /** Alias (normalised) → entries that carry it. Several entries share an alias only by mistake; the first wins. */
 export const ALIAS_INDEX: Map<string, GazetteerEntry> = (() => {

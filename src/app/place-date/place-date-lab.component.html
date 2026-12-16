@@ -12,8 +12,8 @@
       </button>
     }
     @if (hasPending) {
-      <button type="button" class="btn btn-sm btn-primary" [disabled]="saveBusy || demo" (click)="save()" data-testid="lab-save"
-        [title]="demo ? 'Demo data are never saved' : 'Write the structured place and date to custom fields of the sources'">
+      <button type="button" class="btn btn-sm btn-primary" [disabled]="saveBusy" (click)="save()" data-testid="lab-save"
+        title="Write the structured place and date to custom fields of the sources">
         Save {{ pending.size }} {{ pending.size === 1 ? 'source' : 'sources' }}
       </button>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="discard()" data-testid="lab-discard">Discard</button>
@@ -21,10 +21,6 @@
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="showLibrary = !showLibrary" data-testid="lab-library-toggle" [class.active]="showLibrary"
       title="Named areas with a sharp outline, drawn or imported once and used by name">
       Regions ({{ library.length }}{{ fullLibrary.length > library.length ? ' + atlas' : '' }})
-    </button>
-    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="useDemo(!demo)" data-testid="lab-demo"
-      title="Replace the sources by invented ones with many kinds of place and date texts; nothing of yours is changed">
-      {{ demo ? 'Back to my sources' : 'Try with demo data' }}
     </button>
   </div>
 
@@ -187,132 +183,140 @@
     <section class="lab-panel lab-side">
       @if (selected; as r) {
         <div class="lab-editor" data-testid="lab-editor">
-          <div class="d-flex align-items-center gap-2">
+          <div class="ed-head">
             <strong>{{ r.sigle || '(no siglum)' }}</strong>
-            @if (isPending(r.id)) { <span class="badge text-bg-primary">edited</span> }
+            @if (isPending(r.id)) { <span class="ed-edited">edited</span> }
             <span class="flex-grow-1"></span>
-            <button type="button" class="btn btn-sm btn-link" (click)="select(r.id)" title="Close the editor">Close</button>
+            <button type="button" class="btn-close" aria-label="Close the editor" (click)="select(r.id)"></button>
           </div>
 
-          <h6>Place</h6>
-          <div class="row-line">
-            <input class="form-control form-control-sm" [(ngModel)]="placeInput" placeholder="Place text, for example Nordfrankreich, Metz oder Trier" data-testid="place-input" (keydown.enter)="readPlaceText()" />
-            <button type="button" class="btn btn-sm btn-outline-primary" (click)="readPlaceText()" data-testid="place-read">Read</button>
-          </div>
-          <div class="reading text-muted" data-testid="place-reading">{{ placeReading }}</div>
+          <!-- place: one text field; the reading is applied on Enter or when the field is left -->
+          <label class="ed-label" for="lab-place-input">Place</label>
+          <input id="lab-place-input" class="form-control form-control-sm" [(ngModel)]="placeInput" placeholder="St. Gallen, Nordfrankreich, Metz oder Trier"
+            data-testid="place-input" (keydown.enter)="readPlaceText()" (change)="readPlaceText()" />
+          <div class="ed-reading" data-testid="place-reading">{{ placeReading }}</div>
+          <button type="button" class="btn btn-link btn-sm ed-wd" (click)="searchWikidata()" [disabled]="wdBusy || !placeInput.trim()" data-testid="wd-search"
+            title="Sends the place name in the field to www.wikidata.org and lists the places found">{{ wdBusy ? 'Searching Wikidata …' : 'Search Wikidata' }}</button>
+          @if (wdError) { <div class="ed-note" data-testid="wd-error">{{ wdError }}</div> }
+          @if (wdResults) {
+            <ul class="wd-list" data-testid="wd-results">
+              @for (p of wdResults; track p.id) {
+                <li><button type="button" (click)="useWikidata(p)"><strong>{{ p.label }}</strong> <span>{{ p.description }}</span></button>
+                  <a [href]="'https://www.wikidata.org/wiki/' + p.id" target="_blank" rel="noopener" [attr.aria-label]="'Open ' + p.label + ' on Wikidata'">{{ p.id }}</a></li>
+              } @empty {
+                <li class="ed-note">Nothing with coordinates found.</li>
+              }
+            </ul>
+          }
           @if (r.place; as p) {
             @if (p.polygon) {
-              <div class="area-note" data-testid="area-note">
-                <i class="bi bi-pentagon"></i> Area with a sharp edge, {{ p.polygon.length }} corners. Drag corners to reshape; drag the middle of an edge to add one; right click a corner removes it.
-                @if (p.regionId) { <span class="badge text-bg-light">library: {{ p.regionId }}</span> }
-              </div>
+              <div class="ed-note" data-testid="area-note">Area with a sharp edge. Drag the corners to reshape it.</div>
             } @else if (p.rough) {
-              <div class="rough-note" data-testid="rough-note">
-                <i class="bi bi-exclamation-triangle"></i> Rough circle from the built-in list: it does not follow the real extent of {{ p.label }}.
-                <button type="button" class="btn btn-sm btn-outline-primary" (click)="makeAreaFromCircle()" data-testid="make-area">Draw the real extent</button>
+              <div class="ed-note" data-testid="rough-note">A rough circle, not the real extent.
+                <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="makeAreaFromCircle()" data-testid="make-area">Draw the real extent</button></div>
+            }
+            <details class="ed-more">
+              <summary data-testid="place-more">Details</summary>
+              <div class="row-line">
+                <label>Coordinates</label>
+                <input class="form-control form-control-sm" [ngModel]="coordinatesText" (change)="setCoordinates($any($event.target).value)" data-testid="place-coords" />
               </div>
-            }
-            <div class="row-line">
-              <label>Coordinates</label>
-              <input class="form-control form-control-sm" [ngModel]="coordinatesText" (change)="setCoordinates($any($event.target).value)" data-testid="place-coords" />
-            </div>
-            <div class="row-line">
-              <label>Name</label>
-              <input class="form-control form-control-sm" [ngModel]="p.label" (change)="setPlaceField('label', $any($event.target).value)" data-testid="place-label" />
-            </div>
-            @if (!p.polygon) {
-            <div class="row-line">
-              <label>Likely area</label>
-              <input type="range" min="0" max="1200" step="1" [ngModel]="p.coreKm" (ngModelChange)="setPlaceField('coreKm', $event)" data-testid="place-core" />
-              <span class="num">{{ p.coreKm | number: '1.0-0' }} km</span>
-            </div>
-            <div class="row-line">
-              <label>Soft edge to</label>
-              <input type="range" min="1" max="1500" step="1" [ngModel]="p.outerKm" (ngModelChange)="setPlaceField('outerKm', $event)" data-testid="place-outer" />
-              <span class="num">{{ p.outerKm | number: '1.0-0' }} km</span>
-            </div>
-            @if (p.kind !== 'point') {
-              <div class="text-muted small ms-1">The soft edge says "not known exactly where". If the extent is known, draw it as an area instead.
-                <button type="button" class="btn btn-sm btn-link p-0" (click)="makeAreaFromCircle()">Make it an area</button></div>
-            }
-            }
-            <div class="row-line">
-              <label>Certainty</label>
-              <select class="form-select form-select-sm" [ngModel]="p.certainty" (ngModelChange)="setPlaceField('certainty', $event)">
-                <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
-              </select>
-              <button type="button" class="btn btn-sm btn-link text-danger" (click)="clearPlace()">Remove place</button>
-            </div>
-            @if (p.polygon) {
-              <div class="lib-form" data-testid="lib-form">
-                <div class="row-line"><label>Save as</label>
-                  <input class="form-control form-control-sm" placeholder="Name, for example Aquitanien" [(ngModel)]="libName" data-testid="lib-name" />
+              <div class="row-line">
+                <label>Name</label>
+                <input class="form-control form-control-sm" [ngModel]="p.label" (change)="setPlaceField('label', $any($event.target).value)" data-testid="place-label" />
+              </div>
+              @if (!p.polygon) {
+                <div class="row-line">
+                  <label>Likely area</label>
+                  <input type="range" min="0" max="1200" step="1" [ngModel]="p.coreKm" (ngModelChange)="setPlaceField('coreKm', $event)" data-testid="place-core" />
+                  <span class="num">{{ p.coreKm | number: '1.0-0' }} km</span>
                 </div>
-                <div class="row-line"><label>Other names</label>
+                <div class="row-line">
+                  <label>Soft edge</label>
+                  <input type="range" min="1" max="1500" step="1" [ngModel]="p.outerKm" (ngModelChange)="setPlaceField('outerKm', $event)" data-testid="place-outer" />
+                  <span class="num">{{ p.outerKm | number: '1.0-0' }} km</span>
+                </div>
+                @if (p.kind !== 'point') {
+                  <div class="ed-hint">A soft edge means "not known exactly where". If the extent is known, <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="makeAreaFromCircle()">make it an area</button>.</div>
+                }
+              }
+              <div class="row-line">
+                <label>Certainty</label>
+                <select class="form-select form-select-sm" [ngModel]="p.certainty" (ngModelChange)="setPlaceField('certainty', $event)">
+                  <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
+                </select>
+              </div>
+              @if (p.polygon) {
+                <div class="row-line" data-testid="lib-form">
+                  <label>Save area as</label>
+                  <input class="form-control form-control-sm" placeholder="Name" [(ngModel)]="libName" data-testid="lib-name" />
+                  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="saveToLibrary()" data-testid="lib-save">Save</button>
+                </div>
+                <div class="row-line">
+                  <label>Other names</label>
                   <input class="form-control form-control-sm" placeholder="Aquitaine, Aquitania" [(ngModel)]="libAliases" />
                 </div>
-                <div class="row-line"><label>Holds in years</label>
+                <div class="row-line">
+                  <label>Years</label>
                   <input type="number" class="form-control form-control-sm yr" placeholder="from" [(ngModel)]="libFrom" />
                   <span>–</span>
                   <input type="number" class="form-control form-control-sm yr" placeholder="to" [(ngModel)]="libTo" />
-                  <button type="button" class="btn btn-sm btn-outline-primary" (click)="saveToLibrary()" data-testid="lib-save">Save to library</button>
                 </div>
-              </div>
-            }
-            <div class="std"><span>Geo URI</span> <code>geo:{{ p.lat | number: '1.3-4' }},{{ p.lon | number: '1.3-4' }};u={{ p.outerKm * 1000 | number: '1.0-0' }}</code> ({{ p.kind }})</div>
-          } @else {
-            <div class="text-muted small">No place yet. Read the text above, or choose "Place: point" or "Place: region" and draw on the map.</div>
+              }
+              <div class="ed-std"><span>Geo URI</span> <code>geo:{{ p.lat | number: '1.3-4' }},{{ p.lon | number: '1.3-4' }};u={{ p.outerKm * 1000 | number: '1.0-0' }}</code></div>
+              <button type="button" class="btn btn-link btn-sm text-danger p-0" (click)="clearPlace()">Remove place</button>
+            </details>
           }
 
-          <h6>Date</h6>
-          <div class="row-line">
-            <input class="form-control form-control-sm" [(ngModel)]="dateInput" placeholder="Date text, for example Ende 12. Jh., s. XIII ex., 1250-75" data-testid="date-input" (keydown.enter)="readDateText()" />
-            <button type="button" class="btn btn-sm btn-outline-primary" (click)="readDateText()" data-testid="date-read">Read</button>
-          </div>
-          <div class="reading text-muted" data-testid="date-reading">{{ dateReading }}</div>
-          <div class="row-line">
-            <label>Century</label>
-            <select class="form-select form-select-sm" [(ngModel)]="edCentury" data-testid="ed-century">
-              @for (c of centuries; track c) { <option [ngValue]="c">{{ c }}th</option> }
-            </select>
-            <select class="form-select form-select-sm" [(ngModel)]="edPart" data-testid="ed-part">
-              @for (p of parts; track p.part) { <option [value]="p.part">{{ p.label }}</option> }
-            </select>
-            <button type="button" class="btn btn-sm btn-outline-primary" (click)="applyCenturyPreset(false)" data-testid="ed-set">Set</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="applyCenturyPreset(true)" title="Same, with ±10 years of blur (circa)">circa</button>
-          </div>
-          @if (r.date; as d) {
+          <!-- date: the same way -->
+          <label class="ed-label" for="lab-date-input">Date</label>
+          <input id="lab-date-input" class="form-control form-control-sm" [(ngModel)]="dateInput" placeholder="Ende 12. Jh., s. XIII ex., 1250-75"
+            data-testid="date-input" (keydown.enter)="readDateText()" (change)="readDateText()" />
+          <div class="ed-reading" data-testid="date-reading">{{ dateReading }}</div>
+          <details class="ed-more">
+            <summary data-testid="date-more">Details</summary>
             <div class="row-line">
-              <label>Likely years</label>
-              <input type="number" class="form-control form-control-sm yr" [ngModel]="d.coreFrom" (change)="setDateField('coreFrom', $any($event.target).value)" data-testid="date-core-from" />
-              <span>–</span>
-              <input type="number" class="form-control form-control-sm yr" [ngModel]="d.coreTo" (change)="setDateField('coreTo', $any($event.target).value)" data-testid="date-core-to" />
-            </div>
-            <div class="row-line">
-              <label>Blur</label>
-              <span>−</span>
-              <input type="number" min="0" class="form-control form-control-sm yr" [ngModel]="selBlurBefore" [disabled]="d.earliest === null" (change)="setDateField('blurBefore', $any($event.target).value)" />
-              <span>+</span>
-              <input type="number" min="0" class="form-control form-control-sm yr" [ngModel]="selBlurAfter" [disabled]="d.latest === null" (change)="setDateField('blurAfter', $any($event.target).value)" />
-              <span>years</span>
-            </div>
-            <div class="row-line">
-              <label>Open end</label>
-              <label class="chk"><input type="checkbox" [ngModel]="d.earliest === null" (ngModelChange)="setDateOpen('before', $event)" /> no earliest year</label>
-              <label class="chk"><input type="checkbox" [ngModel]="d.latest === null" (ngModelChange)="setDateOpen('after', $event)" /> no latest year</label>
-            </div>
-            <div class="row-line">
-              <label>Certainty</label>
-              <select class="form-select form-select-sm" [ngModel]="d.certainty" (ngModelChange)="setDateField('certainty', $event)">
-                <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
+              <label>Century</label>
+              <select class="form-select form-select-sm" [(ngModel)]="edCentury" data-testid="ed-century">
+                @for (c of centuries; track c) { <option [ngValue]="c">{{ c }}th</option> }
               </select>
-              <button type="button" class="btn btn-sm btn-link text-danger" (click)="clearDate()">Remove date</button>
+              <select class="form-select form-select-sm" [(ngModel)]="edPart" data-testid="ed-part">
+                @for (p of parts; track p.part) { <option [value]="p.part">{{ p.label }}</option> }
+              </select>
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="applyCenturyPreset(false)" data-testid="ed-set">Set</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="applyCenturyPreset(true)" title="Same, with ±10 years of blur (circa)">circa</button>
             </div>
-            <div class="std"><span>EDTF</span> <code data-testid="date-edtf">{{ edtf }}</code></div>
-            <div class="std"><span>TEI</span> <code data-testid="date-tei">{{ tei }}</code></div>
-          } @else {
-            <div class="text-muted small">No date yet. Read the text, pick a century, or drag across the time axis.</div>
-          }
+            @if (r.date; as d) {
+              <div class="row-line">
+                <label>Likely years</label>
+                <input type="number" class="form-control form-control-sm yr" [ngModel]="d.coreFrom" (change)="setDateField('coreFrom', $any($event.target).value)" data-testid="date-core-from" />
+                <span>–</span>
+                <input type="number" class="form-control form-control-sm yr" [ngModel]="d.coreTo" (change)="setDateField('coreTo', $any($event.target).value)" data-testid="date-core-to" />
+              </div>
+              <div class="row-line">
+                <label>Blur</label>
+                <span>−</span>
+                <input type="number" min="0" class="form-control form-control-sm yr" [ngModel]="selBlurBefore" [disabled]="d.earliest === null" (change)="setDateField('blurBefore', $any($event.target).value)" />
+                <span>+</span>
+                <input type="number" min="0" class="form-control form-control-sm yr" [ngModel]="selBlurAfter" [disabled]="d.latest === null" (change)="setDateField('blurAfter', $any($event.target).value)" />
+                <span>years</span>
+              </div>
+              <div class="row-line">
+                <label>Open end</label>
+                <label class="chk"><input type="checkbox" [ngModel]="d.earliest === null" (ngModelChange)="setDateOpen('before', $event)" /> no earliest</label>
+                <label class="chk"><input type="checkbox" [ngModel]="d.latest === null" (ngModelChange)="setDateOpen('after', $event)" /> no latest</label>
+              </div>
+              <div class="row-line">
+                <label>Certainty</label>
+                <select class="form-select form-select-sm" [ngModel]="d.certainty" (ngModelChange)="setDateField('certainty', $event)">
+                  <option value="high">high</option><option value="medium">medium</option><option value="low">low</option>
+                </select>
+              </div>
+              <div class="ed-std"><span>EDTF</span> <code data-testid="date-edtf">{{ edtf }}</code></div>
+              <div class="ed-std"><span>TEI</span> <code data-testid="date-tei">{{ tei }}</code></div>
+              <button type="button" class="btn btn-link btn-sm text-danger p-0" (click)="clearDate()">Remove date</button>
+            }
+          </details>
         </div>
       }
 
@@ -350,7 +354,7 @@
           </tbody>
         </table>
         @if (!shownRows.length && !loading) {
-          <div class="text-muted text-center py-4">{{ filterActive ? 'No source matches the filter.' : 'No sources. Try the demo data.' }}</div>
+          <div class="text-muted text-center py-4">{{ filterActive ? 'No source matches the filter.' : 'No sources.' }}</div>
         }
       </div>
     </section>

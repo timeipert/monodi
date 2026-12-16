@@ -14,7 +14,7 @@
  */
 
 import { LatLon, polygonFromGeoJson, polygonToGeoJson } from './geo';
-import { ALIAS_INDEX, norm } from './gazetteer';
+import { ALIAS_INDEX, key, norm } from './gazetteer';
 
 export interface RegionDef {
   id: string;
@@ -65,7 +65,7 @@ const PACK_WORDS = {
 export function expandAtlasAliases(def: RegionDef, kind: 'diocese' | 'province'): RegionDef {
   const bare = new Set<string>(def.aliases);
   for (const b of def.aliases) {
-    const g = ALIAS_INDEX.get(norm(b));
+    const g = ALIAS_INDEX.get(key(b));
     if (g) { bare.add(g.name); g.aliases.forEach((a) => bare.add(a)); }
   }
   return { ...def, aliases: [...new Set([...bare].flatMap(PACK_WORDS[kind]))] };
@@ -145,7 +145,7 @@ export function removeRegion(lib: RegionDef[], id: string): RegionDef[] {
 
 /** All names of an entry, normalised for matching. */
 export function regionAliases(def: RegionDef): string[] {
-  return [...new Set([def.name, ...def.aliases].map(norm).filter(Boolean))];
+  return [...new Set([def.name, ...def.aliases].map(key).filter(Boolean))];
 }
 
 /** Whether the entry holds in the year (an entry without years holds always). */

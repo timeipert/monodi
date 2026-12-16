@@ -1,6 +1,6 @@
 # Place-and-date lab (experimental)
 
-State: 2026-12-15. Status: experimental prototype. The lab (map, time axis, parsers, region library, church atlas packs) is on `main` since pull request #110; the territory pack and the smaller map dots follow in a second pull request on branch `monodi/feat/place-date-territories`. Not in a release. The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
+State: 2026-12-16. Status: experimental prototype, not in a release. On `main`: the lab (pull request #110), the territory pack and the smaller map dots (#112), and with #114 the simpler editor, saint names, place and date in the list, the Wikidata places, search and URI, and further date forms. (#113 held the first three of these but was merged into the branch of #112 after that branch had been merged, so its content came with #114.) The tab *Map & time* carries no badge; the view shows a small grey note "experimental".
 
 ## What it is for
 
@@ -23,9 +23,8 @@ Audience: editors of the Corpus Monodicum (CM) and developers who decide whether
 
 ## Where to start
 
-Open the page **Sources**, then the tab **Map & time** (address `#/sources?view=lab`). The button **Try with demo data**
-replaces the sources by 22 invented ones that show many kinds of text; nothing of the workspace is changed and nothing is
-saved in this mode.
+Open the page **Sources**, then the tab **Map & time** (address `#/sources?view=lab`). It works on the sources of the
+workspace; nothing is written before *Save*. The list (tab *List*) uses the same reading, see "List, filter and search".
 
 ## Blur or area
 
@@ -121,7 +120,8 @@ Both parsers are pure functions with specs (`*.spec.ts` next to them). The rule 
 **Dates** (`date-parse.ts`), in this order: full dates (`12.03.1250`, `März 1250`); centuries when a part of a century
 or no year is named; open ends (`vor`, `nach`, `post`, `ante`, `t.p.q.`); year ranges (`1250-75`, `1280/90`, `zwischen … und …`);
 decades (`1250er`); centuries ("13. Jh.", "XIIIe siècle", "13th century", "s. XIII", "saec. XII"), two centuries
-(`12./13. Jh.`), the turn of a century; a lone year; `um`, `ca.`, `c.`, `?` make a date "circa" (±10 years). Parts of a
+(`12./13. Jh.`), the turn of a century; two statements joined to one span (`spätes 13./frühes 14. Jh.`, `Ende 11. oder
+Anfang 12.`, `1360er Jahre bis Anfang 15.`); the Cantus form `14 - beginning`; a lone year; `um`, `ca.`, `c.`, `?` make a date "circa" (±10 years). Parts of a
 century: beginning, first half, middle, second half, end, thirds and quarters, also `in.`, `med.`, `ex.`, `¹`, `²`.
 
 **Places** (`place-parse.ts`): coordinates first; then names from the region library (they win over the built-in list, and
@@ -148,25 +148,82 @@ around the city; `wohl`, `vermutlich`, `?` lower the certainty by one step.
 - **Filter.** "Likely only" counts a source when its likely place or span touches the filter; "Include blur" also counts
   the soft edge. Sources that only match through the blur are drawn paler. An area has no soft edge: it counts when the
   filter circle touches its outline, in both modes.
-- **Editor** (select a source): text to read, coordinates, radii, certainty, century and part, years, blur, open ends, and
-  the EDTF and TEI result shown live.
+- **Editor** (select a source): one text field for the place and one for the date, each with the reading underneath; the
+  reading is applied when Enter is pressed or the field is left. Everything else (coordinates, name, radii, certainty,
+  saving an area to the library, century and part, years, blur, open ends, the Geo URI, EDTF and TEI result) is under
+  *Details* of each field. The look follows the app (colours and radii of `src/styles.css`); the marks on the map keep
+  their own colours so that they stay distinguishable.
+
+## List, filter and search
+
+The place and the date of a source, read as above, are also used in the list of sources (tab *List*, code
+`place-date/list-reading.ts`; the stored value wins, else the parser reads the text, the region library of the lab is not
+loaded in the list):
+
+- **Columns** *Place (read)* and *Date (read)* (hidden at first, switched on under *Columns*). They show the name of the
+  place and the likely years ("1176–1200", "before 1350").
+- **Filter under a heading** (also under *Origin* and *Dating*): the typed text is compared by words as before, and in
+  addition it is read. A place ("Sankt Gallen") matches every source whose place is at or around it; a region
+  ("Aquitanien") matches the sources inside or touching it; a date ("1150-1250", "12. Jh.") matches every source whose
+  date can fall into it, outer limits included.
+- **Search field**: words are compared with the row as before; a year ("1190", "1150-1250") also matches by the date's
+  limits; a short phrase that is a place finds sources by their place even if the text spells it otherwise ("Ratisbona"
+  finds Regensburg); a phrase with a century word ("11. Jh.", "s. XII") matches by date.
+
+## Places from Wikidata
+
+`gazetteer.ts` holds about 200 places entered by hand. `gazetteer-wikidata.ts` adds the places that the source list of the
+Corpus Monodicum (a spreadsheet of 464 sources, checked on 2026-12-16) names and that list lacked: 80 entries with
+coordinates and names from Wikidata (CC0) and the item id. The header of the file names the entries that an editor has to
+confirm. Further names are prepared with `node scripts/build-place-wikidata.mjs --names names.txt --out candidates.json`
+(candidates only; nothing is added without a look at them; Wikidata limits how often it can be asked).
+
+**The Wikidata URI is stored with the source.** Saving a place that has an item writes the custom field
+`herkunft_wikidata` with the Linked Data form of the identifier, for example `http://www.wikidata.org/entity/Q365`
+(Cologne). It is part of the source record and travels with a workspace backup. The items come from
+`gazetteer-wikidata.ts`, from `gazetteer-ids.ts` (226 of the 238 hand-written places and regions, matched by name and
+coordinates) and from the search of the editor. No URI is stored for a part of a region ("Nordfrankreich"), for "near X",
+for drawn areas, and for a place moved more than 10 km from its item. Open, state 2026-12-16: the dataset export
+(TEI, MEI, RDF) does not read this field; the mapping is kept in the repository CM-hub.
+
+**Search Wikidata** (button under the place field of the editor, code `wikidata.ts`): lists up to five places of that name
+with their description; a click sets the place as a point with its item. Only this button
+sends text out of the browser: the place name (without hedges, brackets and what follows a comma), and with it the IP
+address as with every web request. Nothing is sent while typing or while catalogue texts are parsed. Decision of
+2026-12-16 (role: project owner): on request only, never automatically.
+
+## Measure on the source list (2026-12-16)
+
+The spreadsheet is not part of the repository. Of its filled cells the parsers read: place `Herkunftsort` 414 of 416,
+`Herkunftsort raw` 334 of 337, date `Datierung` 406 of 407, `Datierung raw` 368 of 369; the rest are not statements
+("unbekannt", a note to move metadata). The place numbers describe this list only: the missing names were added from it.
+Read does not mean right; wrong readings known: "Santiago de Ulés" is read as Santiago de Compostela, "Engelberg
+(Sankt Blasien)" as two alternatives.
+
+## Saint names
+
+Catalogues write "St. Lambrecht", "Sankt Lambrecht", "S. Lambrecht", "Saint-Gall", "Sint-Truiden", "San Gimignano".
+`gazetteer.ts` (`key()`) writes every such saint word (`st`, `sankt`, `sant`, `saint`, `sainte`, `sint`, `san`, `santo`,
+`santa`, `sao`, `s`) as `st` in the index and in the text that is looked up, so one alias covers all spellings. Latin
+genitives ("sancti galli") are names of their own and stay as aliases. A bare "s" counts as a saint word only to
+find an alias; a text without a following known name is not changed.
 
 ## How it is checked
 
-- Unit specs: `place-date/*.spec.ts` (date and place parsing, geo maths including polygons, region library, storage round
-  trip, filter logic), run by `npm run test:ci`.
+- Unit specs: `place-date/*.spec.ts` (date and place parsing, saint names, geo maths including polygons, region library,
+  storage round trip, filter logic, `list-reading.spec.ts` for the list), run by `npm run test:ci`.
 - End-to-end script: `npm run test:place-date` (headless Chrome against a running dev server, `--url http://localhost:<port>`):
   reads, accepts and saves places and dates, filters by circle and years, sets a place by hand, turns the built-in circle
   of Aquitaine into an editable area, saves it to the library, checks that a second spelling resolves to it, and draws an
-  area by clicking corners; switches on the diocese atlas, finds Liège by its German name and reads "Bistum Lüttich" as an area.
-- By hand: Sources, tab *Map & time*, button *Try with demo data*; read the table, draw a filter circle, drag over the axis,
-  select a source and move its handles.
+  area by clicking corners; searches the list by a Latin name, a year and a century; switches on the diocese atlas, finds Liège by its German name and reads "Bistum Lüttich" as an area.
+- By hand: Sources, tab *Map & time*; read the table, draw a filter circle, drag over the axis, select a source and move
+  its handles. Tab *List*: type "Sankt Gallen" or "1190" into the search field.
 
 ## Open points (state 2026-12-15)
 
-1. **Gazetteer size and authority.** About 200 hand-entered places. Planned: import of GeoNames, Wikidata or Pleiades
-   (an ancient and medieval gazetteer) for places and the GND for institutions, with ids kept in the stored fields. Online
-   lookups send catalogue text to a third party, so they need a decision by the project lead (role: editor in chief).
+1. **Gazetteer size and authority.** About 200 hand-entered places and 80 from Wikidata. Planned: import of GeoNames, Wikidata or Pleiades
+   (an ancient and medieval gazetteer) for places and the GND for institutions, with ids kept in the stored fields. The
+   Wikidata search of the editor is such a look-up on request; automatic look-ups stay excluded.
 2. **Review of the outlines.** Areas, the library and three packs exist (state 2026-12-15): church boundaries 1200 to 1500
    (Stanford atlas) and secular territories 800 to 1500 (OpenHistoricalMap). Open: who checks the outlines against a
    scholarly atlas, which territories are missing in OHM (abbey lands, many counties), and whether missing ones are drawn in

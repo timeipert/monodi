@@ -1,4 +1,5 @@
 import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, NgZone, OnDestroy, OnInit, Output, ViewChild } from '@angular/core';
+import { WikidataPlace, keepWikidata, searchWikidataPlaces, wikidataQuery } from './wikidata';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -13,7 +14,6 @@ import { GAZETTEER, norm } from './gazetteer';
 import { FuzzyPlace, LatLon, MapView, PlaceCertainty, areaFromRing, circlePolygon, distanceKm, fitView, parseCoordinates, pixelsPerKm, project, unproject } from './geo';
 import { LabFilter, LabRow, NO_FILTER, buildRows, datePatch, filterActive, hasProposal, histogram, matchRow, placePatch, yearRange } from './lab-data';
 import { describePlace, parsePlace } from './place-parse';
-import { DEMO_SOURCES } from './demo-sources';
 import { ATLAS_PACKS, AtlasPack, RegionDef, expandPackAliases, libraryFromGeoJson, libraryToGeoJson, regionId, removeRegion, upsertRegion } from './region-library';
 import { downloadBlob } from '../download';
 
@@ -90,7 +90,6 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly Math = Math;
   loading = true;
   loadError = '';
-  demo = false;
   saveBusy = false;
 
   private user: User | null = null;
@@ -156,6 +155,10 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // editor
   placeInput = '';
+  /** Answer of the last Wikidata search for the selected source; `null` before a search. */
+  wdResults: WikidataPlace[] | null = null;
+  wdBusy = false;
+  wdError = '';
   dateInput = '';
   readonly centuries = [8, 9, 10, 11, 12, 13, 14, 15, 16];
   readonly parts = PART_LABELS;
@@ -173,7 +176,7 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
   ngOnInit(): void {
     this.userService.user.subscribe((u) => {
       this.user = u;
-      if (u && !this.demo) void this.load();
+      if (u) void this.load();
     });
     void this.loadLand();
     void this.loadLibrary();
@@ -215,22 +218,8 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  useDemo(on: boolean): void {
-    this.demo = on;
-    this.pending.clear();
-    this.selectedId = '';
-    this.filter = { ...NO_FILTER };
-    if (on) {
-      this.sources = DEMO_SOURCES;
-      this.loading = false;
-      this.rebuild(true);
-    } else {
-      void this.load();
-    }
-  }
-
   async save(): Promise<void> {
-    if (!this.user || this.demo || this.pending.size === 0) return;
+    if (!this.user || this.pending.size === 0) return;
     const patches: MetadataPatch[] = [];
     for (const [id, p] of this.pending) {
       const fields: Record<string, string> = {};
@@ -328,6 +317,8 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedId = this.selectedId === id ? '' : id;
     const r = this.selected;
     this.placeInput = r?.placeText ?? '';
+    this.wdResults = null;
+    this.wdError = '';
     this.dateInput = r?.dateText ?? '';
     this.hint = '';
     if (r?.date) {
@@ -857,7 +848,7 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     // the text field keeps the catalogue text; the name of the place has its own field
     const id = this.selectedId;
     if (!id) return;
-    this.edit(id, { place, placeBy: by });
+    this.edit(id, { place: place && keepWikidata(this.selected?.place, place), placeBy: by });
   }
 
   /** Year of the selected source's date, to choose among outlines that hold in different centuries. */
@@ -872,6 +863,35 @@ export class PlaceDateLabComponent implements OnInit, AfterViewInit, OnDestroy {
     this.hint = '';
     this.setPlace(parsed.place, 'hand', false);
     this.view = { ...this.view, lat: parsed.place.lat, lon: parsed.place.lon };
+    this.recompute();
+  }
+
+  /** Asks www.wikidata.org for places named like the place field. Only this button sends text out of the browser. */
+  async searchWikidata(): Promise<void> {
+    const name = wikidataQuery(this.placeInput);
+    if (!name || this.wdBusy) return;
+    const source = this.selectedId;
+    this.wdBusy = true;
+    this.wdError = '';
+    this.wdResults = null;
+    this.cdr.markForCheck();
+    try {
+      const found = (await searchWikidataPlaces(name)).slice(0, 5);
+      // the editor may show another source by now
+      if (source === this.selectedId) this.wdResults = found;
+    } catch {
+      if (source === this.selectedId) this.wdError = 'Wikidata did not answer. It limits how often it can be asked; try again in a minute.';
+    } finally {
+      this.wdBusy = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  useWikidata(p: WikidataPlace): void {
+    this.hint = '';
+    this.setPlace({ lat: p.lat, lon: p.lon, coreKm: 0, outerKm: 6, kind: 'point', certainty: 'high', label: p.label, wikidata: p.id }, 'hand', false);
+    this.view = { ...this.view, lat: p.lat, lon: p.lon };
+    this.wdResults = null;
     this.recompute();
   }
 

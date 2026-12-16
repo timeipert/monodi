@@ -122,3 +122,39 @@ describe('date-parse', () => {
     expect(overlapWithWindow(d, 1300, 1400)).toBe('none');
   });
 });
+
+describe('date formats of the source list', () => {
+  const core = (t: string) => { const d = parseDate(t); return d ? `${d.coreFrom}-${d.coreTo}` : '-'; };
+  const cases: [string, string][] = [
+    ['13. Jh 1. Viertel', '1201-1225'],
+    ['13. Jh 2. Viertel', '1226-1250'],
+    ['13. Jh 2. Hälfte', '1251-1300'],
+    ['14. Jh 1. Drittel', '1301-1333'],
+    ['2. Viertel 13. Jahrhundert', '1226-1250'],
+    ['12. Jh Mitte', '1140-1160'],
+    ['Mitte 12. Jahrhundert, 1. Hälfte 13. Jahrhundert', '1140-1160'],
+    ['spätes 13./frühes 14. Jahrhundert', '1276-1325'],
+    ['Ende 11. Jahrhundert oder Anfang 12. Jahrhundert', '1076-1125'],
+    ['13. Jh Ende – 14. Jh Anfang (Nachträge aus der ersten Hälfte des 13. Jh)', '1276-1325'],
+    ['1360er Jahre bis Anfang 15. Jahrhundert', '1360-1425'],
+    ['11. Jh – 12. Jh (um 1200)', '1001-1200'],
+    ['1420-1430er Jahre', '1420-1439'],
+    ['ausgehendes 15. Jahrhundert', '1476-1500'],
+    ['14 - beginning', '1301-1325'],
+    ['16 - first third', '1501-1533'],
+    ['15 - second half', '1451-1500'],
+    ['12 - mid', '1140-1160'],
+    ['13 - end', '1276-1300'],
+    ['15. Jahrundert', '1401-1500'],
+    ['Frühes 14. Jarhundert', '1301-1325'],
+    // statements that stay as they were
+    ['12./13. Jahrhundert', '1176-1224'],
+    ['14.-15. Jahrhundert', '1376-1424'],
+    ['1130-1150', '1130-1150'],
+    ['s. XIII ex.', '1276-1300'],
+    ['Ende 12. Jahrhundert', '1176-1200'],
+  ];
+  for (const [text, want] of cases) {
+    it(`reads "${text}" as ${want}`, () => expect(core(text)).toBe(want));
+  }
+});

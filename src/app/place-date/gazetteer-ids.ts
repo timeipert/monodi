@@ -1,0 +1,236 @@
+/**
+ * The Wikidata items of the hand-written places and regions of `gazetteer.ts`, so that a place read from a text has a
+ * URI like a place taken from Wikidata. Looked up on 2026-12-16 by the name of the entry; an item was taken only if its
+ * coordinates lie near those of the entry (12 km for a place, 60 % of the radius for a region, at least 40 km).
+ * Entries without a line have no item here.
+ *
+ * Line format: name of the entry in `gazetteer.ts` | Wikidata item.
+ */
+export const WIKIDATA_IDS = `
+Aachen|Q1017
+Admont|Q359324
+Albi|Q132801
+Amiens|Q41604
+Angers|Q38380
+Angoulême|Q134346
+Apt|Q207632
+Apulien|Q1447
+Aquileia|Q53216
+Aquitanien|Q1179
+Arles|Q48292
+Arras|Q131329
+Augsburg|Q2749
+Autun|Q190827
+Auvergne|Q24082791
+Auxerre|Q167600
+Bamberg|Q3936
+Barcelona|Q1492
+Bari|Q3519
+Basel|Q78
+Bayern|Q980
+Beauvais|Q174257
+Belgien|Q31
+Benediktbeuern|Q503628
+Benevent|Q13437
+Bobbio|Q11498
+Bologna|Q1891
+Bordeaux|Q1479
+Bourges|Q132404
+Breslau|Q1799
+Bretagne|Q12130
+Brixen|Q185541
+Brügge|Q12994
+Brüssel|Q9005
+Burgund|Q1173
+Böhmen|Q39193
+Cambrai|Q181285
+Cambridge|Q350
+Canterbury|Q29303
+Champagne|Q273827
+Chartres|Q130272
+Chur|Q69007
+Cividale|Q53245
+Clermont|Q42168
+Cluny|Q192982
+Corbie|Q71469
+Corvey|Q56004
+Deutschland|Q183
+Dijon|Q7003
+Disentis|Q68347
+Dublin|Q1761
+Durham|Q179815
+Dänemark|Q35
+Echternach|Q204317
+Einsiedeln|Q68950
+Elsass|Q1142
+Engelberg|Q64108
+England|Q21
+Erfurt|Q1729
+Exeter|Q134672
+Fleury|Q947030
+Florenz|Q2044
+Frankreich|Q142
+Freiburg|Q2833
+Freising|Q6998
+Fulda|Q3963
+Fécamp|Q269732
+Genf|Q71
+Gent|Q1296
+Girona|Q7038
+Gnesen|Q51432
+Gran|Q171353
+Halberstadt|Q7072
+Heiligenkreuz|Q697221
+Hildesheim|Q3185
+Hirsau|Q446669
+Irland|Q27
+Italien|Q38
+Ivrea|Q9409
+Jumièges|Q658613
+Katalonien|Q5705
+Klosterneuburg|Q487522
+Konstanz|Q3834
+Krakau|Q31487
+Kremsmünster|Q580868
+Kärnten|Q37985
+Köln|Q365
+La Chaise-Dieu|Q249464
+Lambach|Q686750
+Languedoc|Q206221
+Laon|Q167141
+Latium|Q1282
+Lausanne|Q807
+Le Mans|Q1476
+Le Puy|Q184359
+Limoges|Q45656
+Limousin|Q1190
+Lombardei|Q1210
+London|Q84
+Lothringen|Q1137
+Lucca|Q13373
+Lund|Q2167
+Luxemburg|Q32
+Lyon|Q456
+Lüttich|Q3992
+Magdeburg|Q1733
+Mailand|Q490
+Mainz|Q1720
+Marseille|Q23482
+Melk|Q489806
+Merseburg|Q14945
+Metz|Q22690
+Mitteleuropa|Q27509
+Mittelrhein|Q571607
+Moissac|Q383089
+Mondsee|Q665230
+Mont-Saint-Michel|Q20892
+Montecassino|Q334051
+Montpellier|Q6441
+Muri|Q162573
+Mähren|Q43266
+München|Q1726
+Münster|Q2742
+Narbonne|Q6555
+Naumburg|Q15986
+Neapel|Q2634
+Nevers|Q166997
+Nidaros|Q897446
+Niederlande|Q55
+Nonantola|Q100080
+Normandie|Q18677875
+Norwegen|Q20
+Oberrhein|Q663546
+Orléans|Q6548
+Oxford|Q34217
+Paderborn|Q2971
+Padua|Q617
+Paris|Q90
+Passau|Q4190
+Pavia|Q6259
+Pisa|Q13375
+Pistoia|Q13376
+Poitiers|Q6616
+Polen|Q36
+Portugal|Q45
+Prag|Q1085
+Provence|Q101081
+Prüm|Q253696
+Ravenna|Q13364
+Regensburg|Q2978
+Reichenau|Q156439
+Reims|Q41876
+Rheinland|Q152243
+Ripoll|Q12335
+Rom|Q220
+Roskilde|Q26563
+Rouen|Q30974
+Saint-Amand|Q626309
+Saint-Denis|Q184407
+Saint-Omer|Q208793
+Salerno|Q1083
+Salisbury|Q160642
+Salzburg|Q34713
+San Gimignano|Q91413
+San Millán|Q842220
+Santiago de Compostela|Q14314
+Schlesien|Q81720
+Schottland|Q22
+Schwaben|Q11812551
+Schweden|Q34
+Schweiz|Q39
+Seckau|Q659818
+Sens|Q212420
+Siena|Q2751
+Silos|Q1766072
+Sint-Truiden|Q37792
+Sitten|Q68136
+Sizilien|Q4951156
+Soissons|Q167152
+Spanien|Q29
+Speyer|Q6829
+St. Blasien|Q145008
+St. Florian|Q877136
+St. Gallen|Q25607
+St. Georgen im Schwarzwald|Q83036
+St. Lambrecht|Q317940
+St. Paul im Lavanttal|Q692880
+St. Pölten|Q82500
+St. Riquier|Q734988
+Stavelot|Q468920
+Steiermark|Q41358
+Straßburg|Q6602
+Tegernsee|Q253971
+Thüringen|Q1205
+Tirol|Q153809
+Toledo|Q5836
+Toskana|Q1273
+Toulouse|Q7880
+Toul|Q154728
+Tours|Q288
+Trient|Q3376
+Trier|Q3138
+Turin|Q495
+Ungarn|Q28
+Uppsala|Q25286
+Utrecht|Q803
+Venedig|Q641
+Venetien|Q1243
+Vercelli|Q5990
+Verdun|Q154748
+Verona|Q2028
+Vic|Q13855
+Vienne|Q26849
+Wales|Q25
+Westfalen|Q8614
+Wien|Q1741
+Winchester|Q172157
+Worcester|Q1646181
+Worms|Q3852
+Würzburg|Q2999
+York|Q42462
+Zagreb|Q1435
+Zwettl|Q244506
+Zypern|Q644636
+Zürich|Q72
+Österreich|Q40
+`;

@@ -74,7 +74,7 @@ describe('lab-data', () => {
   it('clears the fields when asked to', () => {
     const patch = placePatch(null, 'hand');
     expect(Object.values(patch).every((v) => v === '')).toBe(true);
-    expect(Object.keys(patch).length).toBe(8);
+    expect(Object.keys(patch).length).toBe(9);
   });
 
   it('prefers stored values and notices a changed reading', () => {

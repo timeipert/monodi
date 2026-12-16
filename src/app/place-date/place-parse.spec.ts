@@ -134,7 +134,7 @@ describe('gazetteer', () => {
       expect(ids.has(e.id)).toBe(false);
       ids.add(e.id);
       expect(e.lat > 34 && e.lat < 66).toBe(true);
-      expect(e.lon > -12 && e.lon < 28).toBe(true);
+      expect(e.lon > -12 && e.lon < 36).toBe(true); // Europe with Cyprus
     }
   });
 
@@ -221,5 +221,45 @@ describe('place-parse', () => {
   it('gives null for unknown places and empty text', () => {
     expect(parsePlace('')).toBeNull();
     expect(parsePlace('Atlantis')).toBeNull();
+  });
+});
+
+describe('saint names', () => {
+  const label = (t: string) => parsePlace(t)?.place.label;
+  it('reads St., Sankt, S. and Saint as one word', () => {
+    for (const t of ['St. Lambrecht', 'Sankt Lambrecht', 'S. Lambrecht', 'St Lambrecht', 'Stift St. Lambrecht']) {
+      expect(label(t)).toBe('St. Lambrecht');
+    }
+    expect(label('Saint-Gall')).toBe('St. Gallen');
+    expect(label('S. Gallen')).toBe('St. Gallen');
+    expect(label('Sankt Florian')).toBe('St. Florian');
+  });
+  it('knows more places that are named after a saint', () => {
+    expect(label('St. Paul im Lavanttal')).toBe('St. Paul im Lavanttal');
+    expect(label('Sint-Truiden')).toBe('Sint-Truiden');
+    expect(label('San Gimignano')).toBe('San Gimignano');
+  });
+  it('keeps the circle of a named place small', () => {
+    expect(parsePlace('St. Lambrecht')?.place.kind).toBe('point');
+  });
+});
+
+describe('places taken from Wikidata', () => {
+  it('reads places of the source list that the hand-written list lacks', () => {
+    for (const [text, label] of [['Meißen', 'Meißen'], ['Nürnberg', 'Nürnberg'], ['Aosta', 'Aosta'], ['Sankt Albans', 'St Albans'], ['Chatres', 'Chartres']]) {
+      expect(parsePlace(text)?.place.label).toBe(label);
+    }
+  });
+  it('keeps the Wikidata item of such a place', () => {
+    expect(parsePlace('Bern')?.place.wikidata).toBe('Q70');
+  });
+});
+
+describe('Wikidata items of the hand-written places', () => {
+  it('gives a place and a region their item, but not a part of a region', () => {
+    expect(parsePlace('Köln')?.place.wikidata).toBe('Q365');
+    expect(parsePlace('Sankt Lambrecht')?.place.wikidata).toBe('Q317940');
+    expect(parsePlace('Bayern')?.place.wikidata).toBe('Q980');
+    expect(parsePlace('Nordfrankreich')?.place.wikidata).toBeUndefined();
   });
 });

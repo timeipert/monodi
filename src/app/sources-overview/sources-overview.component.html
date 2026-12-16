@@ -20,7 +20,7 @@
       <button type="button" [class.active]="lab" (click)="showView('lab')" data-testid="view-lab" title="Sources on a map and a time axis, with filters, and places and dates set on them">Map &amp; time</button>
     </nav>
     @if (!sheet && !lab) {
-      <input class="sources-search" type="search" placeholder="Find a source" aria-label="Find a source"
+      <input class="sources-search" type="search" placeholder="Find a source, place or year" aria-label="Find a source, place or year" title="Words, a place (Sankt Gallen finds St. Gallen), a year (1180) or a century (12. Jh.)"
         [(ngModel)]="query" (keydown.enter)="openFirst()" autofocus />
       <details class="sources-cols">
         <summary class="btn btn-outline-secondary">Columns</summary>

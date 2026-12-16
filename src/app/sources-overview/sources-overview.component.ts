@@ -48,6 +48,7 @@ import { safeStorage } from '../safe-storage';
 import { HasChanges } from '../ConfirmDeactivateGuard';
 import { PlaceDateLabComponent } from '../place-date/place-date-lab.component';
 import { MetadataGridComponent } from '../metadata-grid/metadata-grid.component';
+import { ListReading, dateMatcher, dateText, placeMatcher, placeText, readingOf, searchMatcher } from '../place-date/list-reading';
 
 /** A column of the list of sources: its key, heading, and how to read its text from a source. */
 interface SourceCol {
@@ -63,6 +64,9 @@ const SOURCE_COLS: SourceCol[] = [
   { key: 'siglum', label: 'Siglum', text: s => s.quellensigle ?? '', shown: true },
   { key: 'dating', label: 'Dating', text: s => s.datierung ?? '', shown: true },
   { key: 'origin', label: 'Origin', text: s => [s.herkunftsort, s.herkunftsinstitution].filter(Boolean).join(', '), shown: true },
+  // read from the stored structured value or from the texts; a filter typed under these headings is read the same way
+  { key: 'place', label: 'Place (read)', text: s => placeText(readingOf(s)), shown: false },
+  { key: 'date', label: 'Date (read)', text: s => dateText(readingOf(s)), shown: false },
   { key: 'region', label: 'Region', text: s => s.herkunftsregion ?? '', shown: false },
   { key: 'type', label: 'Type', text: s => s.quellentyp ?? '', shown: false },
   { key: 'order', label: 'Order', text: s => s.ordenstradition ?? '', shown: false },
@@ -75,6 +79,8 @@ const COLS_KEY = 'monodi_sources_cols';
 interface SourceRow {
   source: Source;
   cells: Record<string, string>;
+  /** The place and date of the source as the parser reads them, for the filters of the Place and Date columns and the search. */
+  reading: ListReading;
   /** Number of documents, for sorting the Documents column. */
   total: number;
 }
@@ -232,16 +238,22 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     const c = this.rowCache;
     const sig = JSON.stringify([this.query, this.colFilter, this.sortKey, this.sortAsc]);
     if (c.sources === this.sources && c.counts === this.docCountsMap && c.sig === sig) return c.rows;
-    const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const search = searchMatcher(this.query);
+    // a filter under "Place (read)" or "Date (read)" also matches by reading: "Sankt Gallen" finds "St. Gallen"
     const filters = Object.entries(this.colFilter)
-      .map(([key, v]) => ({ key, words: v.toLowerCase().split(/\s+/).filter(Boolean) }))
+      .map(([key, v]) => ({
+        key,
+        text: v.trim(),
+        words: v.toLowerCase().split(/\s+/).filter(Boolean),
+        read: key === 'place' || key === 'origin' ? placeMatcher(v) : key === 'date' || key === 'dating' ? dateMatcher(v) : null,
+      }))
       .filter(f => f.words.length);
     const rows = (this.sources ?? [])
       .map(source => this.toRow(source))
       .filter(r => {
         const all = Object.values(r.cells).join(' ').toLowerCase();
-        return words.every(w => all.includes(w))
-          && filters.every(f => f.words.every(w => (r.cells[f.key] ?? '').toLowerCase().includes(w)));
+        return search(r.reading, all)
+          && filters.every(f => f.words.every(w => (r.cells[f.key] ?? '').toLowerCase().includes(w)) || (f.read?.(r.reading) ?? false));
       })
       .sort((a, b) => {
         const d = this.sortKey === 'docs' ? a.total - b.total : collator.compare(a.cells[this.sortKey] ?? '', b.cells[this.sortKey] ?? '');
@@ -255,7 +267,7 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     const counts = this.docCountsMap.get(source.id ?? '') ?? { transcribed: 0, total: 0 };
     const cells: Record<string, string> = {};
     for (const c of this.cols) cells[c.key] = c.text(source, counts);
-    return { source, cells, total: counts.total };
+    return { source, cells, total: counts.total, reading: readingOf(source) };
   }
 
   /** Enter in the search field opens the first source of the list. */
