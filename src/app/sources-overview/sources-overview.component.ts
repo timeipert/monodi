@@ -32,8 +32,7 @@ import { FileSystemService } from '../file-system.service';
 import { nestedZipPath } from './nested-zip';
 import { SOURCE_DESCRIPTION_KEY, sourceDescription } from '../source-description';
 import { applyPlan, describePlan, ImportPreview, planChangesAnything, planImport } from '../annotation-exchange';
-import { parseAnnotationFile } from '../cm-transkriptionseq-import';
-import { readAnnotationFiles } from '../neume-docs-import';
+import { parseAnnotationFileSet } from '../cm-transkriptionseq-import';
 import { saveStripImages } from '../notation-strip-images';
 import { mergeMetaAnnotations } from '../zip-source-annotations';
 import { documentFromMeta, sourceFromMeta } from '../workspace-import';
@@ -615,8 +614,8 @@ export class SourcesOverviewComponent implements OnInit, OnDestroy, HasChanges {
     event.target.value = '';
     if (!files.length) return;
     try {
-      // one JSON file, a ZIP, or a documentation's files chosen together
-      const parsed = parseAnnotationFile(await readAnnotationFiles(files));
+      // one JSON file, a ZIP, a documentation's files chosen together, or several files of manuscripts (bulk)
+      const parsed = await parseAnnotationFileSet(files);
       const preview = planImport(parsed, this.sources);
       this.annotationImport = { fileName: files.length === 1 ? files[0].name : `${files.length} files`, preview };
       if (!preview.plans.length) {

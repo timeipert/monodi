@@ -1,6 +1,6 @@
 import { Source } from './api.service';
-import { applyPlan, EXCHANGE_FORMAT, planImport } from './annotation-exchange';
-import { convertCmTranscriptionFile, isCmTranscriptionFile, parseAnnotationFile, splitRegionKey } from './cm-transkriptionseq-import';
+import { applyPlan, EXCHANGE_FORMAT, planChangesAnything, planImport } from './annotation-exchange';
+import { convertCmTranscriptionFile, isCmTranscriptionFile, parseAnnotationFile, parseAnnotationFileSet, splitRegionKey } from './cm-transkriptionseq-import';
 import { buildNotationDoc, notationNotes } from './notation-doc';
 
 const source = (extra: Partial<Source> = {}): Source => ({
@@ -148,6 +148,134 @@ describe('Neume Viewer files', () => {
       expect(doc.strips.length).toBe(1);
       expect(doc.strips[0].place.text).toBe('91v / 1');
       expect(doc.strips[0].boxes.map(b => b.label)).toEqual(['10a', '10+20-']);
+    });
+  });
+  describe('collections of direct snippets (loose screenshots)', () => {
+    const PIC = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    const collection = (extra: any = {}): any => ({
+      schemaVersion: 2, type: 'cm-manuscript-export', exportedAt: '2026-10-26T17:54:45.435Z', exportedManuscripts: ['Civ 41'],
+      data: {
+        directSnippets: [{
+          id: 'dc_1', source: 'Civ 41', name: 'Fleury Playbook', notes: '', isPublished: true,
+          patterns: [{ code: '*', label: 'single note', notes: '' }, { code: '[*d]', label: '', notes: '' }, { code: '*u', label: '', notes: '' }],
+          snippets: [
+            { id: 'ds_1', pattern: '*', image: PIC, caption: '138-1', refId: '10a', variant: '' },
+            { id: 'ds_2', pattern: '*', image: PIC, caption: '138-2', refId: '10b', variant: '' },
+            { id: 'ds_3', pattern: '[*d]', image: PIC, caption: '467-a-17', refId: '20', variant: '' },
+            { id: 'ds_4', pattern: '*u', image: PIC, caption: 'unnumbered', refId: '10+ 20-', variant: 'c' },
+            { id: 'ds_5', pattern: '*u', image: PIC, caption: '', refId: '-', variant: '' },
+            { id: 'ds_6', pattern: '*u', image: 'https://example.org/x.jpg', caption: '1-1', refId: '30', variant: '' },   // not a picture to keep
+            { id: 'ds_1', pattern: '*', image: PIC, caption: '1-2', refId: '99', variant: '' },                            // the same id again
+          ],
+          ...extra,
+        }],
+      },
+    });
+    const only = (f: any) => parseAnnotationFile(f).sources[0];
+
+    it('is recognised, and every snippet becomes a line with its picture and one snippet over it', () => {
+      const s = only(collection());
+      expect(s.quellensigle).toBe('Civ 41');
+      expect(s.annotationRegions!.map(r => r.id)).toEqual(['ds_1_line', 'ds_2_line', 'ds_3_line', 'ds_4_line', 'ds_5_line']);
+      expect(s.annotationItems!.map(i => [i.id, i.regionId])).toEqual([
+        ['ds_1', 'ds_1_line'], ['ds_2', 'ds_2_line'], ['ds_3', 'ds_3_line'], ['ds_4', 'ds_4_line'], ['ds_5', 'ds_5_line']]);
+      expect(s.annotationItems![0].points).toBe('0,0 100,0 100,100 0,100');
+      expect(Object.keys(s.regionImages!)).toEqual(['ds_1_line', 'ds_2_line', 'ds_3_line', 'ds_4_line', 'ds_5_line']);
+      expect(s.regionImages!['ds_1_line']).toBe(PIC);
+    });
+
+    it('reads the caption as folio and line', () => {
+      const r = only(collection()).annotationRegions!;
+      expect([r[0].folioLabel, r[0].name]).toEqual(['138', 'Line 1']);
+      expect([r[2].folioLabel, r[2].name]).toEqual(['467-a', 'Line 17']);
+      expect([r[3].folioLabel, r[3].name]).toEqual([undefined, 'unnumbered']);
+    });
+
+    it('splits a Reference ID with a letter into the table row and the variant', () => {
+      const s = only(collection());
+      expect(s.equivalents).toEqual([
+        { pattern: '*', refId: '10', notes: 'single note' },   // `10a` and `10b` both give the row 10
+        { pattern: '[*d]', refId: '20' },
+        { pattern: '*u', refId: '10+ 20-' },                   // not digits and one letter: kept whole
+      ]);
+      expect(s.annotationItems!.map(i => i.variant)).toEqual(['a', 'b', undefined, 'c', undefined]);
+    });
+
+    it('keeps the name and notes of the collection as notation notes', () => {
+      expect(only(collection()).notationNotes).toBe('Fleury Playbook');
+      expect(only(collection({ notes: 'Fleury, f. 138' })).notationNotes).toBe('Fleury Playbook\nFleury, f. 138');
+    });
+
+    it('adds to the source of a table in the same file instead of replacing it', () => {
+      const file = backup();
+      file.data.directSnippets = collection().data.directSnippets;
+      file.data.directSnippets[0].source = 'Ful 62';
+      const s = parseAnnotationFile(file).sources.find(x => x.quellensigle === 'Ful 62')!;
+      expect(s.equivalents!.find(e => e.pattern === '*')!.refId).toBe('10');         // the table's row, not 10a
+      expect(s.equivalents!.find(e => e.pattern === '[*d]')!.refId).toBe('20');
+      expect(s.annotationRegions!.length).toBe(1 + 5);   // the file's line `r_1` and the five pictures
+    });
+
+    it('imports into a source with the pictures to keep, and a second import adds nothing', () => {
+      const file = parseAnnotationFile(collection());
+      const local = source({ quellensigle: 'Civ 41' });
+      const first = planImport(file, [local]);
+      expect(first.unmatched).toEqual([]);
+      expect(first.plans[0].counts).toEqual(jasmine.objectContaining({ regionsNew: 5, itemsNew: 5, equivalentsNew: 3, picturesNew: 5, itemsDropped: 0 }));
+      const once = applyPlan(local, first.plans[0]);
+      expect(planChangesAnything(planImport(file, [once]).plans[0])).toBeFalse();
+    });
+
+    it('makes no line of a snippet without a picture', () => {
+      const file = collection({ name: '' });
+      file.data.directSnippets[0].snippets = [{ id: 'x', pattern: '*', image: '', caption: '1-1', refId: '10' }];
+      expect(parseAnnotationFile(file).sources).toEqual([]);
+    });
+  });
+
+  describe('several files at once (bulk import)', () => {
+    const file = (name: string, data: any) => new File([JSON.stringify(data)], name, { type: 'application/json' });
+    const exchange = (sigle: string, extra: any = {}) => ({
+      format: EXCHANGE_FORMAT, version: 1, sources: [{ quellensigle: sigle, equivalents: [{ pattern: '*', refId: '10' }], annotationRegions: [], annotationItems: [], ...extra }],
+    });
+
+    it('reads every file and puts their manuscripts into one preview', async () => {
+      const out = await parseAnnotationFileSet([
+        file('a.json', backup()),
+        file('b.json', exchange('Civ 41')),
+        file('c.json', { ...backup(), data: { ...backup().data, personalTables: [], regions: {}, regionItems: {}, iiifLinks: {}, directSnippets: [{ source: 'Ven 4', snippets: [{ id: 's', pattern: '*', image: 'data:image/png;base64,AAAA', caption: '1-1', refId: '10' }] }] } }),
+      ]);
+      expect(out.sources.map(s => s.quellensigle)).toEqual(['Ful 62', 'WiSch 4_5', 'Civ 41', 'Ven 4']);
+      expect(out.warnings).toBeUndefined();
+    });
+
+    it('names a file it cannot read and still reads the others', async () => {
+      const out = await parseAnnotationFileSet([
+        file('a.json', exchange('Civ 41')),
+        file('broken.json', { hello: 'world' }),
+        new File(['{ not json'], 'text.json'),
+        new File(['x'], 'notes.txt'),
+      ]);
+      expect(out.sources.map(s => s.quellensigle)).toEqual(['Civ 41']);
+      expect(out.warnings!.length).toBe(3);
+      expect(out.warnings![0]).toContain('broken.json');
+      expect(out.warnings![1]).toContain('text.json');
+      expect(out.warnings![2]).toContain('not JSON');
+    });
+
+    it('joins a manuscript that is in two files instead of dropping the second', async () => {
+      const out = await parseAnnotationFileSet([
+        file('a.json', exchange('Civ 41', { annotationRegions: [{ id: 'r1', name: 'Line 1', points: '0,0 1,0 1,1', folio: '' }] })),
+        file('b.json', exchange('Civ 41', { equivalents: [{ pattern: '*', refId: '99' }, { pattern: '*u', refId: '40' }], annotationRegions: [{ id: 'r1', name: 'x', points: 'x', folio: '' }, { id: 'r2', name: 'Line 2', points: '0,0 1,0 1,1', folio: '' }] })),
+      ]);
+      expect(out.sources.length).toBe(1);
+      expect(out.sources[0].equivalents).toEqual([{ pattern: '*', refId: '10' }, { pattern: '*u', refId: '40' }]);   // the first file's row stays
+      expect(out.sources[0].annotationRegions!.map(r => r.id)).toEqual(['r1', 'r2']);
+    });
+
+    it('still reads one file, as before', async () => {
+      const out = await parseAnnotationFileSet([file('a.json', exchange('Civ 41'))]);
+      expect(out.sources.map(s => s.quellensigle)).toEqual(['Civ 41']);
     });
   });
 });

@@ -297,6 +297,20 @@ Walked through in the running app: plain workspace → import the file the Edito
 region (with `folioLabel`, `lineUUID`), both snippets with their note `uuid`, the table row; the same
 file again says "Nothing new" and disables *Import*.
 
+**Bulk import and collections of loose screenshots (state 2026-12-18).** *Import annotations* reads several JSON files
+chosen in one go (one export per manuscript): `parseAnnotationFileSet` in `src/app/cm-transkriptionseq-import.ts`
+reads each file alone, joins the sources of the same siglum (the first file's table rows and records stay, later
+files add what is new) and names a file it cannot read in the warnings of the preview instead of stopping. A choice
+that contains a ZIP or the index `neume-docs.json` of a documentation is read as before. Before 2026-12-18, choosing
+several plain JSON files failed with "Several files were chosen, but none of them is a neume-docs.json".
+The `directSnippets` of a `cm-manuscript-export` (the Neume Viewer's collections of loose screenshots, each with a
+pattern, a Reference ID and a caption `<folio>-<line>`, no IIIF page and no line region) are read as well
+(`convertDirectCollection`): each snippet becomes a line region whose picture is the snippet picture (kept on this
+computer like the screenshot lines of a documentation) with one snippet over the whole picture; a Reference ID such
+as `10a` becomes the table row `10` with the variant `a`. Checked with the 69 exports of the Neume Viewer of
+2026-12-18 chosen at once: 74 sources, 1,021 line regions, 2,382 snippets, 343 pictures, none dropped; specs in
+`src/app/cm-transkriptionseq-import.spec.ts`.
+
 **"Show in manuscript" — built (Phase 2, Monodi side; state 2026-10-04: uncommitted; full suite 356 specs green):**
 right-click a note → *Show in manuscript* (only offered when the source has annotations).
 
