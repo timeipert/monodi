@@ -129,13 +129,14 @@ A region says where it is in several ways; readers try them in this order:
 | field | meaning |
 |---|---|
 | `canvasId` | IIIF canvas id (manifest-based pages): exact, reorder-proof |
+| `canvasLabel` | label of the IIIF canvas (the scan) the line was drawn on, `"0071"`: written by the Neume Viewer (`canvas.label`), whose folio `"33r"` is not the scan's label. Not shown to people |
 | `imageId` | **IIIF Image API base** of the page's image. Exists for manifest *and* document-`iiifs` pages, so it is the one reference that works in every case |
 | `folioLabel` | the transcription's normalised folio, `"113r"`: the Editor's key |
 | `folio` | legacy: Monodi's canvas index (kept so existing data keeps working) |
 
 Editor: stamp `folioLabel` + `imageId` (+ `canvasId` when it has one) on every region; write
 `folio = String(canvasIndex)` only when it knows the manifest index. Monodi: the resolver
-does `canvasId → folioLabel → folio` (§5); add `imageId` (match a canvas' image
+does `canvasId → imageId → canvasLabel → folioLabel → folio` (§5; state 2026-12-18); add `imageId` (match a canvas' image
 service id). **Drift check** in the Editor: after an update, any page key not in the
 source's new folio list is reported; if its regions carry `imageId`/`canvasId`, they are
 offered a new home — the folio that shows that image.

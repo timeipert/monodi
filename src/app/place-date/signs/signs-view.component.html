@@ -28,7 +28,7 @@
   } @else {
     <div class="sv-empty" data-testid="signs-empty">No sign snippets in the sources shown. Snippets come from the notation documentation of a source (tab "Notation" on the source page).</div>
   }
-  @if (failedManifests) { <div class="small text-danger">{{ failedManifests }} page lists (IIIF manifests) could not be loaded, so their pictures are missing.</div> }
+  @if (failedManifests) { <div class="small text-danger" data-testid="signs-failed">{{ failedManifests }} page {{ failedManifests === 1 ? 'list' : 'lists' }} (IIIF manifests) could not be loaded, so their pictures are missing: {{ failedSigles.join(', ') }}.</div> }
 
   <div class="sv-stage" #stage [class.time]="mode === 'time'" [style.height.px]="mode === 'map' ? height : timeHeight" data-testid="signs-stage"
     (pointerdown)="onDown($event)" (pointermove)="onMove($event)" (pointerup)="onUp()" (pointercancel)="onUp()" (wheel)="onWheel($event)" (pointerleave)="hover(null)">
@@ -84,9 +84,10 @@
               <div class="sv-cell">
                 <button type="button" class="sv-tile" [class.none]="!t.sample" [disabled]="!t.sample" [style.width.px]="tileSize" [style.height.px]="tileSize"
                   [attr.aria-label]="p + ' in ' + s.sigle + (t.sample ? ', ' + t.sample.where : ': not documented')"
-                  [title]="t.sample ? p + ' · ' + s.sigle + ' · ' + t.sample.where : p + ': not documented in ' + s.sigle" (click)="openDetail(s, p)">
+                  [title]="t.sample ? p + ' · ' + s.sigle + ' · ' + t.sample.where + (t.unplaced ? ' · page not found in the page list' : '') : p + ': not documented in ' + s.sigle" (click)="openDetail(s, p)">
                   @if (t.view?.url) { <img [src]="t.view!.url" alt="" loading="lazy" draggable="false" /> }
                   @else if (t.view?.background) { <span class="sv-bg" [style.background-image]="'url(&quot;' + t.view!.background!.image + '&quot;)'" [style.background-size]="t.view!.background!.size" [style.background-position]="t.view!.background!.position"></span> }
+                  @else if (t.unplaced) { <span class="sv-unplaced" aria-hidden="true">?</span> }
                 </button>
                 @if (mode === 'map') { <code>{{ p }}</code> }
               </div>
@@ -126,6 +127,7 @@
                     <button type="button" class="sv-tile big" [style.width.px]="bigTile" [style.height.px]="bigTile" [class.none]="!t.sample" [disabled]="!t.sample" [attr.aria-label]="p + ' in ' + s.sigle" (click)="openDetail(s, p)">
                       @if (t.view?.url) { <img [src]="t.view!.url" alt="" loading="lazy" /> }
                       @else if (t.view?.background) { <span class="sv-bg" [style.background-image]="'url(&quot;' + t.view!.background!.image + '&quot;)'" [style.background-size]="t.view!.background!.size" [style.background-position]="t.view!.background!.position"></span> }
+                      @else if (t.unplaced) { <span class="sv-unplaced" aria-hidden="true">?</span> }
                     </button>
                   </td>
                 }

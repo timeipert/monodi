@@ -72,6 +72,12 @@ export interface AnnotationRegion {
   imageId?: string;
   /** Page label as the writer knew it, e.g. "113r". Readers try it after `canvasId`. */
   folioLabel?: string;
+  /**
+   * Label of the IIIF canvas (the scan) the line was drawn on, e.g. "0071" for the folio "33r". The Neume Viewer
+   * writes it together with the canvas index in `folio`; a reader takes the canvas at that index when it still has
+   * this label, and otherwise the canvas with this label. Not shown to people: `folioLabel` is the folio.
+   */
+  canvasLabel?: string;
   /** UUID of the LineChange in the transcription that this region corresponds to */
   lineUUID?: string;
 }

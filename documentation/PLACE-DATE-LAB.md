@@ -272,7 +272,11 @@ pattern code (`*`, `[*u]`), not by neume names.
   frame means that the manuscript documents no sign of that pattern. Zooming in splits nodes.
 - **Which patterns.** By default the four that the most manuscripts document; the chips above the map change them.
 - **Which picture.** The first snippet of the pattern in the manuscript (without variant letter before lettered ones,
-  then in book order). A click opens the sign among its neighbours with folio and line, steps through the other
+  then in book order) whose page can be found; a snippet whose page is not in the page list is passed over for the
+  next one. A snippet of a line made from a screenshot shows that picture whole (the pictures are kept on this
+  computer, `notation-strip-images.ts`; no page list is needed). A hatched tile with a question mark means that
+  the pattern is documented but none of its pages is in the page list; the heading names the manuscripts whose
+  page list could not be loaded at all. A click opens the sign among its neighbours with folio and line, steps through the other
   occurrences and links to the notation documentation of the source.
 - **Time.** A manuscript stands at the middle of its likely span; the lines under the axis are the likely spans.
   Dragging along the axis puts every manuscript whose span touches the period side by side.
@@ -280,6 +284,9 @@ pattern code (`*`, `[*u]`), not by neume names.
   manuscripts; the button opens the table.
 - **Filters.** The circle and the years of *Places and dates* also narrow the signs.
 
+Which page a line is on is read by `regionCanvasIndex` (`notationsdokumentation/region-page.ts`): canvas id, image
+address, `canvasLabel` (the label of the scan the Neume Viewer drew the line on), folio label, legacy index; a canvas label
+that names both leaves of an opening (`017v-017r`) or a folio in brackets (`29 [15r]`) counts for each of them.
 Pictures are asked from the image server of the source's IIIF manifest (IIIF: International Image Interoperability
 Framework), or cut from the whole page image if there is no image service. Nothing is stored. Code: `src/app/place-date/signs/`
 (`signs-data.ts` holds the data and layout functions, `signs-view.component.*` the view).
@@ -293,6 +300,10 @@ Open questions (state 2026-12-16; role that decides: project lead):
   one per pattern and manuscript and store the choice with the source.
 - **S3. Crowded maps.** Around Paris and in southern Germany several nodes remain buttons at the scale of Europe.
   Options: smaller cards, fewer patterns at small scales, or a card only for the node under the pointer.
+- **S4. Lines exported without their scan.** 225 of the 783 lines of the Neume Viewer files of 2026-12-18 name only a
+  folio ("357"), not the scan; they are placed by the folio label, which is right where the page list is numbered like the
+  manuscript and wrong where it is not (Tri 2254 after folio 323). Options: export those manuscripts again from the
+  Neume Viewer (it then writes the scan), or let an editor set an offset per manuscript. Role that decides: project lead.
 
 ## Places from Wikidata
 
@@ -355,6 +366,11 @@ find an alias; a text without a following known name is not changed.
   area by clicking corners; searches the list by a Latin name, a year and a century; switches on the diocese atlas, finds Liège by its German name and reads "Bistum Lüttich" as an area.
 - Map layers and places: `place-date/sites.spec.ts`, `place-date/map-layers.spec.ts`, `place-date/coast.spec.ts` (coast and borders, fitting an outline), and one step of `npm run test:place-date` (chooses layers with
   the button on both maps, moves the pointer over an area, changes the strength, reloads).
+- Pictures of the signs: `notationsdokumentation/region-page.spec.ts` (scan label, openings, brackets, `f.47`) and `npm run test:signs-pictures`
+  (a snippet on an unfindable page next to a findable one, a tile that is marked, a kept screenshot, a page list that
+  cannot be read; same conditions as the script above). Checked on 2026-12-18 against the real page lists of the 69 Neume
+  Viewer exports: of 288 lines that name their scan, 288 land on the scan of the file (before the change: 127 right,
+  43 on another page, 118 not found), and the crops of 74 sampled snippets were looked at: the outline sits on the sign, except for two lines of Tri 2254 (folios 356 and 357, exported without their scan): the page list of that manuscript is two leaves off from the folio numbers there, so the folio label finds a neighbouring page (open point S4).
 - Signs: `place-date/signs/signs-data.spec.ts`, and `npm run test:signs` (same conditions as the script above): map
   nodes, switching and side by side, the detail of a sign, the pattern chips and the time axis, on drawn test pictures.
   Tried by hand on 2026-12-16 with the snippets of 22 CM notation documentations (852 signs), which are not part of

@@ -77,6 +77,20 @@ describe('Neume Viewer files', () => {
       expect(ful.annotationRegions).toEqual([{ id: 'r_1', name: 'Line 1', points: '15,9 94,9 94,18 15,18', folio: '', folioLabel: '91v' }]);
     });
 
+    it('keeps the label of the scan a line was drawn on, and not its index', () => {
+      const f = convertCmTranscriptionFile(backup({
+        regions: { 'Ful 62_33r': [{ id: 'r_1', name: 'Line 1', points: '1,1 9,1 9,9 1,9', canvas: { index: 70, label: '0071' } }] },
+      }));
+      expect(f.sources[0].annotationRegions).toEqual([{ id: 'r_1', name: 'Line 1', points: '1,1 9,1 9,9 1,9', folio: '', folioLabel: '33r', canvasLabel: '0071' }]);
+    });
+
+    it('keeps the index only for a scan that has no label to go by', () => {
+      const f = convertCmTranscriptionFile(backup({
+        regions: { 'Dar 868_151v': [{ id: 'r_1', name: 'Line 1', points: '1,1 9,1 9,9 1,9', canvas: { index: 302, label: '-' } }] },
+      }));
+      expect(f.sources.find(x => x.quellensigle === 'Dar 868')!.annotationRegions).toEqual([{ id: 'r_1', name: 'Line 1', points: '1,1 9,1 9,9 1,9', folio: '302', folioLabel: '151v', canvasLabel: '-' }]);
+    });
+
     it('keeps snippets with their variant and the link to the transcription', () => {
       expect(ful.annotationItems).toEqual([
         { id: '17875', regionId: 'r_1', pattern: '*', points: '20,10 24,10 24,16 20,16', variant: 'a', sysId: 'Ful 62-91-2|91v|1|et|D4' },

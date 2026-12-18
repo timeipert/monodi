@@ -8,8 +8,10 @@
  *
  *   1. `canvasId`    the IIIF canvas id: exact, survives a reordered manifest
  *   2. `imageId`     the IIIF Image API base of the page image
- *   3. `folioLabel`  the page label as the writer knew it ("113r")
- *   4. `folio`       legacy: a canvas index if it is all digits, else a label
+ *   3. `canvasLabel` the label of the canvas the line was drawn on ("0071"), checked against the canvas at the
+ *                    index in `folio`; the Neume Viewer writes both, because its folio ("33r") is not the label of the scan
+ *   4. `folioLabel`  the page label as the writer knew it ("113r")
+ *   5. `folio`       legacy: a canvas index if it is all digits, else a label
  *
  * Pure functions on plain data, so the same rules can be tested in isolation.
  * See documentation/INTEGRATION-PLAN.md §4.1.
@@ -17,7 +19,7 @@
 
 import * as VM from '../types/model';
 
-type PageFields = Pick<VM.AnnotationRegion, 'folio' | 'canvasId' | 'folioLabel' | 'imageId'>;
+type PageFields = Pick<VM.AnnotationRegion, 'folio' | 'canvasId' | 'folioLabel' | 'imageId'> & Partial<Pick<VM.AnnotationRegion, 'canvasLabel'>>;
 
 const trimSlash = (url: string) => url.replace(/\/+$/, '');
 
@@ -51,7 +53,7 @@ export function canvasLabelOf(canvas: any): string {
 
 /**
  * Canonical form of a folio string for comparison:
- *   "fol. 1r", "f. 1r", "Bl. 1r", "folio 1r" → "1r"
+ *   "fol. 1r", "f. 1r", "f.1r", "Bl. 1r", "folio 1r" → "1r"
  *   "1 recto" → "1r", "1 verso" → "1v"
  *   "008r" → "8r" (some libraries pad their page labels), "20r [43]" → "20r"
  */
@@ -62,7 +64,7 @@ export function normalizeFolio(raw: string): string {
   const bare = text.replace(/\s*\[[^\]]*\]\s*$/, '');
   return (/[a-z0-9]/i.test(bare) ? bare : text)
     .toLowerCase()
-    .replace(/\b(fol|folio|bl|blatt|page|pg|leaf)\b\.?\s*/g, '')
+    .replace(/\b(fol|folio|fo|f|bl|blatt|page|pg|p|leaf)\b\.?\s*/g, '')
     .replace(/\brecto\b/g, 'r')
     .replace(/\bverso\b/g, 'v')
     .replace(/[^a-z0-9]/g, '')
@@ -83,6 +85,21 @@ interface CanvasLookup {
   byId: Map<string, number>;
   byImage: Map<string, number>;
   byLabel: Map<string, number>;
+  /**
+   * The parts of labels that name several leaves: a canvas that shows an opening is labelled "017v-017r" and holds
+   * both "17v" and "17r". A part is looked up only when no canvas has the label itself.
+   */
+  byPart: Map<string, number>;
+}
+
+/**
+ * The leaves a canvas label names besides the label itself: both leaves of an opening ("017v-017r", "5r/5v"), and the
+ * folio in brackets after an image number ("29 [15r]", Würzburg's). A count in brackets ("Xr [23]") is not one.
+ */
+function labelParts(label: string): string[] {
+  const parts = label.replace(/\s*\[[^\]]*\]\s*$/, '').split(/\s*[-–—/+&]\s*|\s*,\s*/).map(p => p.trim()).filter(Boolean);
+  const bracket = /\[\s*(\d+\s*[rv])\s*\]\s*$/i.exec(label);
+  return [...(parts.length > 1 ? parts : []), ...(bracket ? [bracket[1]] : [])];
 }
 
 // The getters that call us run on every change-detection pass (mouse moves
@@ -92,29 +109,39 @@ const lookups = new WeakMap<any[], CanvasLookup>();
 function lookupFor(canvases: any[]): CanvasLookup {
   let l = lookups.get(canvases);
   if (!l) {
-    l = { byId: new Map(), byImage: new Map(), byLabel: new Map() };
+    l = { byId: new Map(), byImage: new Map(), byLabel: new Map(), byPart: new Map() };
     canvases.forEach((c, i) => {
       const id = canvasIdOf(c);
       if (id !== undefined && !l!.byId.has(id)) l!.byId.set(id, i);
       const image = canvasImageIdOf(c);
       if (image !== undefined && !l!.byImage.has(image)) l!.byImage.set(image, i);
-      const label = normalizeFolio(canvasLabelOf(c));
+      const text = canvasLabelOf(c);
+      const label = normalizeFolio(text);
       if (label && !l!.byLabel.has(label)) l!.byLabel.set(label, i);
+      for (const part of labelParts(text)) {
+        const n = normalizeFolio(part);
+        if (/\d/.test(n) && !l!.byPart.has(n)) l!.byPart.set(n, i);
+      }
     });
     lookups.set(canvases, l);
   }
   return l;
 }
 
+/** The canvas whose label is exactly `n`, or, with `loose`, one that differs by an implied recto ("12" ~ "12r"). */
+function indexIn(map: Map<string, number>, n: string, loose: boolean): number | undefined {
+  if (!loose) return map.get(n);
+  // bare number ↔ explicit recto, as in folioMatches
+  if (/^\d+$/.test(n)) return map.get(n + 'r');
+  const bare = /^(\d+)r$/.exec(n);
+  return bare ? map.get(bare[1]) : undefined;
+}
+
+/** What the label says exactly comes first (a canvas label, then a part of one), then the loose readings. */
 function indexOfLabel(l: CanvasLookup, label: string): number | undefined {
   const n = normalizeFolio(label);
   if (!n) return undefined;
-  const exact = l.byLabel.get(n);
-  if (exact !== undefined) return exact;
-  // bare number ↔ explicit recto, as in folioMatches
-  if (/^\d+$/.test(n)) return l.byLabel.get(n + 'r');
-  const bare = /^(\d+)r$/.exec(n);
-  return bare ? l.byLabel.get(bare[1]) : undefined;
+  return indexIn(l.byLabel, n, false) ?? indexIn(l.byPart, n, false) ?? indexIn(l.byLabel, n, true) ?? indexIn(l.byPart, n, true);
 }
 
 /** The canvas index a region sits on, or null if it cannot be placed in this manifest. */
@@ -128,6 +155,10 @@ export function regionCanvasIndex(region: PageFields, canvases: any[]): number |
   }
   if (region.imageId) {
     const i = l.byImage.get(trimSlash(region.imageId));
+    if (i !== undefined) return i;
+  }
+  if (region.canvasLabel) {
+    const i = indexOfLabel(l, region.canvasLabel);
     if (i !== undefined) return i;
   }
   if (region.folioLabel) {

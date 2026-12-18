@@ -6,6 +6,7 @@ import { compareForTable } from '../../notation-order';
 import { manifestCanvases } from '../../notationsdokumentation/manifest-cache';
 import { cropView, CropView } from '../../notationsdokumentation/crop-view';
 import { pageImageOf } from '../../notationsdokumentation/region-page';
+import { loadStripImages } from '../../notation-strip-images';
 import { describeDate } from '../date-parse';
 import { fitView, MapView, pixelsPerKm, project, unproject } from '../geo';
 import { LabLayout, clampSize, loadLayout, saveLayout } from '../lab-layout';
@@ -42,8 +43,11 @@ interface Node {
   box: Box | null;
 }
 
-/** One picture: the sign of a pattern in a manuscript, or nothing if it has none. */
-interface Tile { view: CropView | null; sample: SignSample | null }
+/**
+ * One picture: the sign of a pattern in a manuscript, or nothing if it has none. `unplaced` is a sign that is
+ * documented but whose page could not be found in the page list, so that there is no picture to show.
+ */
+interface Tile { view: CropView | null; sample: SignSample | null; unplaced: boolean }
 
 /**
  * Sign snippets of the notation documentations on a map and on a time axis: every node is a place (or a span of
@@ -153,7 +157,13 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
   period: { from: number; to: number } | null = null;
 
   private canvases = new Map<string, any[]>();
-  failedManifests = 0;
+  /** Pictures kept on this computer for regions that have no IIIF page (collections of screenshots), by source id. */
+  private strips = new Map<string, { [regionId: string]: string }>();
+  /** The manuscripts whose page list (IIIF manifest) could not be loaded. */
+  failedSigles: string[] = [];
+  get failedManifests(): number {
+    return this.failedSigles.length;
+  }
   private tiles = new Map<string, Tile>();
   private drag: { kind: 'pan' | 'period'; x: number; y: number; view: MapView; years: { from: number; to: number } } | null = null;
   private resizeObs?: ResizeObserver;
@@ -259,29 +269,44 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
     const key = `${source.id}\n${pattern}`;
     let t = this.tiles.get(key);
     if (!t) {
-      const sample = source.signs.get(pattern)?.[0] ?? null;
-      t = { sample, view: sample ? this.viewOf(source, sample) : null };
+      // the first sign of the pattern whose page is known: one whose page cannot be found must not blank the tile
+      const list = source.signs.get(pattern) ?? [];
+      let sample: SignSample | null = null;
+      let view: CropView | null = null;
+      for (const candidate of list) {
+        const v = this.viewOf(source, candidate);
+        if (v) { sample = candidate; view = v; break; }
+      }
+      t = { sample: sample ?? list[0] ?? null, view, unplaced: !view && list.length > 0 };
       this.tiles.set(key, t);
     }
     return t;
   }
 
   private viewOf(source: SignSource, sample: SignSample): CropView | null {
+    // a line made from a screenshot: the picture is the page; it is shown whole, not cut to a square
+    const strip = this.strips.get(source.id)?.[sample.region.id];
+    if (strip) return { background: { image: strip, size: 'contain', position: 'center' }, aspect: null, marks: [] };
     const page = pageImageOf(sample.region, this.canvases.get(source.manifestUrl) ?? []);
     if (!page) return null;
     return cropView(page, squareAround(sample.rect, page.w, page.h), 200);
   }
 
   private async loadManifests(): Promise<void> {
-    // a snippet of a region that names its own image needs no manifest
+    // pictures kept on this computer (screenshots): no page list needed for those lines
+    await Promise.all(this.items.filter((s) => !this.strips.has(s.id)).map(async (s) => {
+      this.strips.set(s.id, await loadStripImages(s.id));
+    }));
+    // a snippet of a region that names its own image, or that has a picture of its own, needs no manifest
+    const hasOwnPicture = (s: SignSource, x: SignSample) => !!x.region.imageId || !!this.strips.get(s.id)?.[x.region.id];
     const wanted = this.items.filter((s) => s.manifestUrl && !this.canvases.has(s.manifestUrl)
-      && [...s.signs.values()].some((list) => list.some((x) => !x.region.imageId)));
-    if (!wanted.length) return;
+      && [...s.signs.values()].some((list) => list.some((x) => !hasOwnPicture(s, x))));
+    this.failedSigles = [];
     await Promise.all(wanted.map(async (s) => {
       try {
         this.canvases.set(s.manifestUrl, await manifestCanvases(s.manifestUrl));
       } catch {
-        this.failedManifests++;
+        this.failedSigles.push(s.sigle);
       }
     }));
     this.tiles.clear();
@@ -297,7 +322,9 @@ export class SignsViewComponent implements OnChanges, AfterViewInit, OnDestroy {
     const i = ((index % list.length) + list.length) % list.length;
     const sample = list[i];
     this.detail = { source, pattern, index: i };
-    const page = pageImageOf(sample.region, this.canvases.get(source.manifestUrl) ?? []);
+    const strip = this.strips.get(source.id)?.[sample.region.id];
+    const page = strip ? null : pageImageOf(sample.region, this.canvases.get(source.manifestUrl) ?? []);
+    if (strip) { this.detailView = { background: { image: strip, size: 'contain', position: 'center' }, aspect: null, marks: [] }; return; }
     this.detailView = page
       ? cropView(page, padRect(sample.rect, 2.5, 1, 14, 0), 640, [{ id: sample.itemId, points: sample.points, strong: true }])
       : null;

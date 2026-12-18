@@ -41,6 +41,8 @@
 .sv-tile.none { border-style: dashed; background: #fff; cursor: default; }
 .sv-tile img, .sv-bg { display: block; width: 100%; height: 100%; object-fit: cover; }
 .sv-bg { background-repeat: no-repeat; }
+/* documented, but its page is not in the page list: a hatched tile with a question mark, not an empty one */
+.sv-unplaced { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--color-text-muted); font-size: 0.9rem; background: repeating-linear-gradient(135deg, #fff 0 5px, #eee 5px 6px); }
 .sv-more { position: absolute; border: 1px solid #111; background: #fff; padding: 0 7px; font-size: 0.72rem; line-height: 18px; cursor: pointer; white-space: nowrap; }
 
 .sv-detail { position: sticky; bottom: 8px; z-index: 2; display: flex; align-items: flex-start; gap: 12px; border: 1px solid #111; padding: 10px; background: #fff; }

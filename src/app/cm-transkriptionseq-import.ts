@@ -149,8 +149,16 @@ export function convertCmTranscriptionFile(file: any): ExchangeFile {
       const id = text(r?.id);
       if (!id || !text(r.points)) continue;
       regionIds.add(id);
-      // `folio` is Monodi's canvas index, which this file does not know; the label is what the writer knew
-      s.annotationRegions!.push({ id, name: text(r.name), points: text(r.points), folio: '', folioLabel: k.folio });
+      // `folioLabel` is the folio the writer knew ("33r"). Newer exports also say on which scan the line was drawn
+      // (`canvas: { index, label }`): the scan's own label ("0071") places the line exactly where the folio alone is a
+      // guess. The index is not taken over: it counts in the Viewer's own pages (a manifest of openings has half as
+      // many canvases), so on another manifest reading it would put the line on the wrong page. Only when the scan has
+      // no label to go by (a manifest whose canvases are all called "-") the index is all there is, and is kept.
+      const region: VM.AnnotationRegion = { id, name: text(r.name), points: text(r.points), folio: '', folioLabel: k.folio };
+      const scanLabel = text(r.canvas?.label);
+      if (scanLabel) region.canvasLabel = scanLabel;
+      if (!/[a-z0-9]/i.test(scanLabel) && Number.isInteger(r.canvas?.index) && r.canvas.index >= 0) region.folio = String(r.canvas.index);
+      s.annotationRegions!.push(region);
       for (const it of Array.isArray(d.regionItems?.[id]) ? d.regionItems[id] : []) {
         const itemId = text(it?.id);
         if (!itemId || !text(it.points)) continue;

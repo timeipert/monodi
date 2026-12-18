@@ -170,6 +170,21 @@ describe('annotation exchange (from the Neumen-Editor)', () => {
     });
   });
 
+  describe('the scan of a line, imported again', () => {
+    it('adds the label of the scan to a line that is already here, so that an earlier import is corrected', () => {
+      const here = source({ id: 'S1', quellensigle: 'S1', annotationRegions: [{ id: 'r1', name: 'Line 1', points: '0,0 10,0 10,5 0,5', folio: '', folioLabel: '33r' }], annotationItems: [] });
+      const file = parseExchange({
+        format: 'cm-annotation-exchange', version: 1,
+        sources: [{ id: 'S1', quellensigle: 'S1', annotationRegions: [{ id: 'r1', name: 'Line 1', points: '0,0 10,0 10,5 0,5', folio: '', folioLabel: '33r', canvasLabel: '0071' }], annotationItems: [] }],
+      });
+      const plan = planImport(file, [here]).plans[0];
+      expect(planChangesAnything(plan)).toBeTrue();
+      const out = applyPlan(here, plan);
+      expect(out.annotationRegions![0].canvasLabel).toBe('0071');
+      expect(out.annotationRegions![0].folioLabel).toBe('33r');
+    });
+  });
+
   // The file the Neumen-Editor actually wrote in its end-to-end check (a region Monodi gave
   // a lineUUID, a snippet Monodi linked, and one the editor linked by sysId).
   describe('a file as the Neumen-Editor writes it', () => {

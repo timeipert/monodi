@@ -66,6 +66,52 @@ describe('region-page', () => {
     expect(folioMatches('2v', '2')).toBeFalse();
   });
 
+  describe('the scan a line was drawn on (Neume Viewer)', () => {
+    // a manifest of single pages whose labels are image numbers, and one of openings ("017v-017r": both leaves in one canvas)
+    const scans = [{ '@id': 's/0', label: '0069' }, { '@id': 's/1', label: '0070' }, { '@id': 's/2', label: '0071' }];
+    const openings = [{ '@id': 'o/0', label: '016v-016r' }, { '@id': 'o/1', label: '017v-017r' }, { '@id': 'o/2', label: '018v-018r' }];
+
+    it('takes the canvas with the label of the scan, not the one that the folio label looks like', () => {
+      // the folio "33r" is the scan "0071"; a manifest that also has a canvas "33r"-like label must not win over it
+      const withDecoy = [...scans, { '@id': 's/3', label: '33r' }];
+      expect(regionCanvasIndex({ folio: '', folioLabel: '33r', canvasLabel: '0071' }, withDecoy)).toBe(2);
+      expect(regionCanvasIndex({ folio: '', folioLabel: '33r' }, withDecoy)).toBe(3);   // without the scan's label, the folio is a guess
+    });
+
+    it('falls back to the folio when the manifest has no such label (another manifest than the one drawn on)', () => {
+      expect(regionCanvasIndex({ folio: '', folioLabel: '0070', canvasLabel: 'phys_9' }, scans)).toBe(1);
+    });
+
+    it('finds both leaves of an opening on its canvas', () => {
+      expect(regionCanvasIndex({ folio: '', folioLabel: '17r' }, openings)).toBe(1);
+      expect(regionCanvasIndex({ folio: '', folioLabel: '17v' }, openings)).toBe(1);
+      expect(regionCanvasIndex({ folio: '', folioLabel: '17' }, openings)).toBe(1);
+      expect(regionCanvasIndex({ folio: '', folioLabel: '19r' }, openings)).toBeNull();
+    });
+
+    it('lets the label of a canvas win over a part of another canvas label', () => {
+      const mixed = [{ '@id': 'm/0', label: '5v-5r' }, { '@id': 'm/1', label: '5r' }];
+      expect(regionCanvasIndex({ folio: '', folioLabel: '5r' }, mixed)).toBe(1);
+      expect(regionCanvasIndex({ folio: '', folioLabel: '5v' }, mixed)).toBe(0);
+    });
+
+    it('reads the folio in brackets behind an image number (Würzburg: "29 [15r]") before a loose reading of the number', () => {
+      const wue = [{ '@id': 'w/0', label: '13 [7r]' }, { '@id': 'w/1', label: '27 [13r]' }, { '@id': 'w/2', label: '28 [13v]' }];
+      expect(regionCanvasIndex({ folio: '', folioLabel: '13r' }, wue)).toBe(1);   // not the canvas that is image number 13
+      expect(regionCanvasIndex({ folio: '', folioLabel: '13v' }, wue)).toBe(2);
+      // a count in brackets (Berlin: "Xr [23]") is no folio
+      expect(regionCanvasIndex({ folio: '', folioLabel: '23' }, [{ '@id': 'b/0', label: 'Xr [23]' }])).toBeNull();
+    });
+
+    it('reads "f.47" and "p. 3" as the leaf and page', () => {
+      const dia = [{ '@id': 'd/0', label: '046v' }, { '@id': 'd/1', label: '047r' }];
+      expect(regionCanvasIndex({ folio: '', folioLabel: 'f.47' }, dia)).toBe(1);
+      expect(regionCanvasIndex({ folio: '', folioLabel: 'f.46v' }, dia)).toBe(0);
+      expect(normalizeFolio('p. 3')).toBe('3');
+      expect(normalizeFolio('f. 1r')).toBe('1r');
+    });
+  });
+
   describe('regionCanvasIndex', () => {
     it('prefers the canvas id over everything else', () => {
       expect(regionCanvasIndex({ folio: '1', canvasId: 'https://x/c/2', folioLabel: '1r' }, v2)).toBe(2);

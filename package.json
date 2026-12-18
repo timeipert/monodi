@@ -15,6 +15,7 @@
     "test:description": "node scripts/description-e2e.mjs",
     "test:place-date": "node scripts/place-date-e2e.mjs",
     "test:signs": "node scripts/signs-view-e2e.mjs",
+    "test:signs-pictures": "node scripts/signs-pictures-e2e.mjs",
     "test:fields": "node scripts/fields-e2e.mjs",
     "test:guido": "node scripts/guido-import-e2e.mjs",
     "test:replace": "node scripts/replace-e2e.mjs",

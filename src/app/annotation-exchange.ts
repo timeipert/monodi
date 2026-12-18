@@ -113,7 +113,7 @@ export function matchSource(incoming: ExchangeSource, locals: Source[]): Source 
   return null;
 }
 
-const PAGE_FIELDS = ['name', 'points', 'folio', 'folioLabel', 'canvasId', 'imageId'] as const;
+const PAGE_FIELDS = ['name', 'points', 'folio', 'folioLabel', 'canvasLabel', 'canvasId', 'imageId'] as const;
 
 function mergeRegion(local: VM.AnnotationRegion | undefined, incoming: VM.AnnotationRegion): { region: VM.AnnotationRegion; changed: boolean } {
   const base: any = local ? { ...local } : { id: text(incoming.id) };
